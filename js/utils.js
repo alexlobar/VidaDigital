@@ -15,8 +15,8 @@ VD.utils = (function () {
      Aparece en otros dos sitios: CACHE en sw.js (un service worker no
      puede leer este archivo) y data-build en index.html. Si se
      desincronizan, la app lo avisa al arrancar. ──────────────── */
-  const VERSION = '2.5.0';
-  const BUILD_DATE = '2026-11-12';
+  const VERSION = '2.7.0';
+  const BUILD_DATE = '2026-11-16';
   /* Igual que PREFIX en sw.js. Único en alexlobar.github.io: no puede ser
      el comienzo del prefijo de otra app (ver Service-worker-cache.md). */
   const CACHE_PREFIX = 'vida-digital-v';
@@ -43,14 +43,18 @@ VD.utils = (function () {
      El orden de partida. Cada una vive en index.html con el id
      `<id>Card`; desde Ajustes se reordenan y se ocultan. ───── */
   const HOME_CARDS = [
+    { id: 'trials',    name: 'Pruebas gratis' },
     { id: 'migration', name: 'Cambio de móvil' },
     { id: 'pc',        name: 'Cambio de ordenador' },
-    { id: 'spend',     name: 'Gasto' },
     { id: 'upcoming',  name: 'Próximos 30 días' },
+    { id: 'spend',     name: 'Gasto' },
+    { id: 'review',    name: 'Revisión trimestral' },
     { id: 'security',  name: 'Seguridad' },
+    { id: 'emails',    name: 'Tus correos' },
     { id: 'copies',    name: 'Copias de seguridad' },
-    { id: 'cleanup',   name: 'Cuentas para borrar' },
-    { id: 'care',      name: 'Cuidado de dispositivos' }
+    { id: 'care',      name: 'Cuidado de dispositivos' },
+    { id: 'stored',    name: 'Dispositivos parados' },
+    { id: 'cleanup',   name: 'Cuentas para borrar' }
   ];
 
   /* ── Catálogos ────────────────────────────────────────────
@@ -151,11 +155,12 @@ VD.utils = (function () {
     { id: 'semanal',    name: 'Cada semana',    short: 'semana',    weeks: 1 }
   ];
 
-  /* Ordenados de más a menos seguro, salvo "Sin 2FA", que va primero
-     porque es el valor por defecto y el que la app señala. */
+  /* Verificación en dos pasos. Ordenados de más a menos seguro, salvo
+     "Sin verificación", que va primero porque es el valor por defecto y el
+     que la app señala. `alt`: nombres de versiones anteriores (Excel). */
   const TWOFA = [
-    { id: 'no',      name: 'Sin 2FA' },
-    { id: 'passkey', name: 'Passkey' },
+    { id: 'no',      name: 'Sin verificación', alt: ['Sin 2FA'] },
+    { id: 'passkey', name: 'Llave de acceso (passkey)', alt: ['Passkey'] },
     { id: 'llave',   name: 'Llave física' },
     { id: 'app',     name: 'App autenticadora' },
     { id: 'sms',     name: 'SMS' },
@@ -246,7 +251,7 @@ VD.utils = (function () {
     { id: 'movil',       name: 'Móvil completo',             icon: '📱' },
     { id: 'ordenador',   name: 'Ordenador',                  icon: '💻' },
     { id: 'chats',       name: 'Chats',                      icon: '💬' },
-    { id: 'claves',      name: 'Contraseñas y 2FA',          icon: '🔐' },
+    { id: 'claves',      name: 'Contraseñas y códigos', alt: ['Contraseñas y 2FA'],          icon: '🔐' },
     { id: 'apps',        name: 'Datos de apps',              icon: '🗂️' },
     { id: 'otros',       name: 'Otras',                      icon: '📦' }
   ];
@@ -295,10 +300,12 @@ VD.utils = (function () {
           hint: 'Solo el nombre: nunca el número de la tarjeta.' },
         { key: 'active', label: 'Activa: cuenta en el gasto', type: 'check', default: true },
         { key: 'url', label: 'Web', type: 'url', placeholder: 'netflix.com' },
+        { key: 'cancelUrl', label: 'Dónde darla de baja', type: 'url', placeholder: 'netflix.com/cancelplan',
+          hint: 'La página para cancelarla: la tendrás a un toque cuando acabe la prueba.' },
         LOGO_FIELD,
         TAGS_FIELD,
         LINKS_FIELD,
-        { key: 'notes', label: 'Notas', type: 'textarea', placeholder: 'Plan, cómo darla de baja…' }
+        { key: 'notes', label: 'Notas', type: 'textarea', placeholder: 'Plan, pasos para darla de baja…' }
       ]
     },
     {
@@ -376,6 +383,11 @@ VD.utils = (function () {
         { key: 'warrantyUntil', label: 'Garantía hasta', type: 'date', half: true },
         { key: 'price', label: 'Precio de compra (€)', type: 'money', half: true },
         { key: 'status', label: 'Estado', type: 'select', options: DEVICE_STATUS, half: true },
+        { key: 'location', label: 'Dónde está', type: 'text', placeholder: 'Cajón del escritorio, casa de mis padres, prestado a Ana…' },
+        { key: 'accessories', label: 'Accesorios', type: 'text', placeholder: 'Cargador, funda, caja, factura…',
+          hint: 'Lo que va con él: para encontrarlo o venderlo completo.' },
+        { key: 'value', label: 'Valor estimado (€)', type: 'money', half: true,
+          hint: 'Lo que sacarías vendiéndolo hoy.' },
         { key: 'lastUsed', label: 'Último uso', type: 'date', half: true },
         { key: 'lastCharged', label: 'Última carga', type: 'date', half: true },
         { key: 'chargeEvery', label: 'Avisar para cargarlo', type: 'select', options: CHARGE_FREQ,
@@ -383,7 +395,7 @@ VD.utils = (function () {
         LOGO_FIELD,
         TAGS_FIELD,
         LINKS_FIELD,
-        { key: 'notes', label: 'Notas', type: 'textarea', placeholder: 'Dónde está la factura, accesorios, a quién se lo prestaste…' }
+        { key: 'notes', label: 'Notas', type: 'textarea', placeholder: 'Dónde está la factura, estado de la batería…' }
       ]
     },
     {

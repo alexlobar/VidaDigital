@@ -80,11 +80,54 @@ VD.calc = (function () {
     return out;
   }
 
+  /* ── Pruebas gratis ───────────────────────────────────────
+     Una suscripción activa con "fin de la prueba" de hoy en adelante
+     está EN PRUEBA: aún no se paga, así que no suma al gasto (se enseña
+     aparte, "+ X €/mes si te quedas"). El día que acaba ya cuenta. ── */
+
+  function inTrial(sub, today) {
+    return !!(sub.active && sub.trialEnd && sub.trialEnd >= (today || U.todayKey()));
+  }
+
+  /** Días que quedan de prueba (0 = acaba hoy), o null si no está en prueba. */
+  function trialDays(sub, today) {
+    today = today || U.todayKey();
+    return inTrial(sub, today) ? U.daysBetween(today, sub.trialEnd) : null;
+  }
+
+  /**
+   * Todas las pruebas en curso, la que acaba antes primero, y las que
+   * acabaron hace menos de una semana y siguen activas: ya te cobran, por
+   * si se te pasó darte de baja.
+   */
+  function trials(state, today) {
+    state = live(state);
+    const ago = U.addDaysKey(today, -7);
+    const running = [];
+    const ended = [];
+    let month = 0;
+    state.subs.forEach(function (s) {
+      if (!s.active || !s.trialEnd) return;
+      if (s.trialEnd >= today) {
+        running.push({ item: s, days: U.daysBetween(today, s.trialEnd), monthly: monthly(s) });
+        month += monthly(s);
+      } else if (s.trialEnd >= ago) {
+        ended.push({ item: s, days: U.daysBetween(today, s.trialEnd), monthly: monthly(s) });
+      }
+    });
+    running.sort(function (a, b) { return a.days - b.days; });
+    ended.sort(function (a, b) { return b.days - a.days; });
+    return { running: running, ended: ended, month: month };
+  }
+
   /** Gasto total. Los dominios con coste anual se suman prorrateados. */
   function totals(state) {
     state = live(state);
+    const today = U.todayKey();
     const byCat = Object.create(null);
     let subsMonth = 0;
+    let trialMonth = 0;
+    let trialSubs = 0;
     let active = 0;
     let shared = 0;
 
@@ -92,6 +135,11 @@ VD.calc = (function () {
       const m = monthly(s);
       if (s.active) active++;
       if (s.active && s.myPrice !== null) shared++;
+      if (inTrial(s, today)) {
+        trialSubs++;
+        trialMonth += m;
+        return;
+      }
       if (!m) return;
       subsMonth += m;
       byCat[s.category] = (byCat[s.category] || 0) + m;
@@ -117,6 +165,8 @@ VD.calc = (function () {
       year: subsMonth * 12 + websYear,
       activeSubs: active,
       sharedSubs: shared,
+      trialSubs: trialSubs,
+      trialMonth: trialMonth,
       categories: categories
     };
   }
@@ -136,12 +186,15 @@ VD.calc = (function () {
 
       // La prueba gratis va primero: el aviso sirve antes del cobro, no después.
       if (s.trialEnd && s.trialEnd >= today && s.trialEnd <= until) {
-        out.push({ date: s.trialEnd, kind: 'subs', item: s, soon: true,
-                   text: 'Acaba la prueba gratis: date de baja si no la quieres' });
+        out.push({ date: s.trialEnd, kind: 'subs', item: s, soon: true, trial: true,
+                   text: '🎁 Acaba la prueba gratis' + (myAmount(s) ? ' (luego ' + U.money(myAmount(s)) + ')' : '') +
+                         ' · date de baja si no la quieres' });
       }
 
       const date = nextCharge(s, today);
       if (!date || date > until || date === s.trialEnd) return;
+      // Un "próximo cobro" dentro de la prueba no existe: no se cobra.
+      if (inTrial(s, today) && date < s.trialEnd) return;
       let text = 'Renovación';
       if (s.price) {
         text = 'Cobro de ' + U.money(s.price);
@@ -272,6 +325,105 @@ VD.calc = (function () {
     return { toCharge: toCharge, idle: idle };
   }
 
+  /**
+   * Dispositivos parados en un cajón: guardados, o sin usar más de
+   * IDLE_DAYS. Con su valor estimado sumado: lo que podrías sacar
+   * vendiéndolos. `all` es el valor de todos los que siguen contigo.
+   */
+  function stored(state, today) {
+    state = live(state);
+    const kept = state.devices.filter(function (d) { return d.status !== 'vendido' && d.status !== 'roto'; });
+    const items = kept.filter(function (d) {
+      return d.status === 'guardado' || deviceStatus(d, today).idle;
+    }).sort(function (a, b) { return (b.value || 0) - (a.value || 0); });
+    const sum = function (list) { return list.reduce(function (t, d) { return t + (d.value || 0); }, 0); };
+    return {
+      items: items,
+      total: sum(items),
+      noValue: items.filter(function (d) { return !d.value; }).length,
+      all: sum(kept)
+    };
+  }
+
+  /* ── Correos ──────────────────────────────────────────────
+     Qué arrastra cada email: las cuentas cuyo usuario es ese correo y
+     las suscripciones, apps, programas y licencias con ese correo como
+     cuenta asociada. Si pierdes el correo, pierdes la forma de
+     recuperarlas todas. ───── */
+
+  const EMAIL_RE = /[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[a-z]{2,}/i;
+
+  /** El primer email que aparece en un texto, en minúsculas; '' si no hay. */
+  function emailIn(text) {
+    const m = typeof text === 'string' ? text.match(EMAIL_RE) : null;
+    return m ? m[0].toLowerCase() : '';
+  }
+
+  function emails(state) {
+    state = live(state);
+    const map = Object.create(null);
+    const entry = function (email) {
+      if (!map[email]) map[email] = { email: email, self: null, deps: [], important: 0 };
+      return map[email];
+    };
+
+    state.accounts.forEach(function (a) {
+      if (a.status === 'borrada') return;
+      const email = emailIn(a.user);
+      if (!email) return;
+      const e = entry(email);
+      // La cuenta del propio correo: categoría Correo, o la del dominio
+      // ("Gmail" para algo@gmail.com). Esa no "depende": ES el correo.
+      const domain = U.plain(email.split('@')[1].split('.')[0]);
+      if (!e.self && (a.category === 'correo' || U.plain(a.name).indexOf(domain) >= 0)) {
+        e.self = a;
+        return;
+      }
+      e.deps.push({ kind: 'accounts', item: a });
+      if (a.important) e.important++;
+    });
+
+    ['subs', 'apps', 'programs', 'licenses'].forEach(function (kindId) {
+      state[kindId].forEach(function (it) {
+        if (kindId === 'subs' && !it.active) return;
+        const email = emailIn(it.account);
+        if (email) entry(email).deps.push({ kind: kindId, item: it });
+      });
+    });
+
+    return Object.keys(map).map(function (k) { return map[k]; })
+      .filter(function (e) { return e.deps.length > 0 || e.self; })
+      .sort(function (a, b) { return b.deps.length - a.deps.length || a.email.localeCompare(b.email); });
+  }
+
+  /* ── Revisión trimestral ──────────────────────────────────
+     Lo que lleva más de REVIEW_DAYS sin tocarse ni revisarse: ¿sigue
+     igual, lo editas o lo archivas? Lo ya cerrado (cuentas borradas,
+     dispositivos vendidos) no hace falta revisarlo. ───── */
+
+  const REVIEW_DAYS = 91;
+
+  function lastTouch(it) {
+    return [it.createdAt, it.updatedAt, it.reviewedAt]
+      .filter(Boolean).sort().pop() || null;
+  }
+
+  function reviewQueue(state, today) {
+    state = live(state);
+    const limit = U.addDaysKey(today, -REVIEW_DAYS);
+    const out = [];
+    U.KINDS.forEach(function (k) {
+      state[k.id].forEach(function (it) {
+        if (k.id === 'accounts' && it.status === 'borrada') return;
+        if (k.id === 'devices' && it.status === 'vendido') return;
+        const last = lastTouch(it);
+        if (last && last <= limit) out.push({ kind: k.id, item: it, last: last });
+      });
+    });
+    // Lo más olvidado primero.
+    return out.sort(function (a, b) { return a.last < b.last ? -1 : a.last > b.last ? 1 : 0; });
+  }
+
   /** Cuentas que quieres borrar y las que ya borraste. */
   function cleanup(state) {
     state = live(state);
@@ -305,6 +457,9 @@ VD.calc = (function () {
     myAmount: myAmount, monthly: monthly, nextCharge: nextCharge, nextExpiry: nextExpiry,
     totals: totals, upcoming: upcoming, security: security, cleanup: cleanup, migration: migration,
     copyStatus: copyStatus, copies: copies, live: live,
-    deviceStatus: deviceStatus, deviceCare: deviceCare, IDLE_DAYS: IDLE_DAYS
+    deviceStatus: deviceStatus, deviceCare: deviceCare, IDLE_DAYS: IDLE_DAYS,
+    inTrial: inTrial, trialDays: trialDays, trials: trials,
+    stored: stored, emails: emails, emailIn: emailIn,
+    reviewQueue: reviewQueue, lastTouch: lastTouch, REVIEW_DAYS: REVIEW_DAYS
   };
 })();

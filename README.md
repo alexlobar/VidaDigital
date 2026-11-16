@@ -2,10 +2,12 @@
 
 Tus suscripciones, cuentas, apps, dispositivos, licencias, copias de seguridad y webs en un solo sitio, enlazados entre sí, con el gasto total, lo que vence en los próximos 30 días, qué cuentas no tienen verificación en dos pasos, qué copias tocan y cómo va el cambio de móvil. HTML, CSS y JavaScript vanilla: sin dependencias, sin build, offline, con los datos en `localStorage`.
 
-**Versión documentada: 2.5.0** (12-11-2026) · esquema de datos **1**.
+**Versión documentada: 2.7.0** (16-11-2026) · esquema de datos **1**.
 
 | Versión | Cambios |
 |---|---|
+| 2.7.0 | **Darse de baja en un toque**: campo *Dónde darla de baja* en suscripciones, con botón *Baja* en las pruebas gratis (tarjeta y fila) y en la revisión. **Deslizar a la derecha una suscripción** la pausa o la reactiva (insignia *Pausada*). **Ficha de emergencia** imprimible (correos, cuentas importantes y cómo recuperarlas, números de serie, lo que se cobra y con qué, copias y licencias; sin contraseñas). **Revisión trimestral por sección**. Todo en castellano: «2FA» pasa a «verificación en dos pasos» (*Sin verificación*, *Llave de acceso (passkey)*); los CSV antiguos se siguen entendiendo |
+| 2.6.0 | **Pruebas gratis visibles**: no suman al gasto mientras duran («+ X €/mes si te quedas»), tarjeta propia con los días que quedan, filas resaltadas («Gratis», «🎁 Quedan N días») arriba de su grupo, y botón 📅 que descarga el aviso para el calendario el día antes (o lo crea en Google Calendar). **Revisión trimestral** guiada: uno a uno, lo que lleva más de 3 meses sin tocarse (sigue igual / editar / archivar / saltar). **Tus correos**: qué cuelga de cada email y si el propio correo tiene 2FA. **Dispositivos**: dónde está, accesorios, valor estimado y tarjeta *Dispositivos parados* con lo que suma lo guardado. **Deslizar las filas** en el móvil (derecha: ✓ / Hecha hoy / Usado hoy; izquierda: archivar). **Modo compacto**. Cifra del gasto más pequeña. **Ajustes plegables**. Las tarjetas nuevas entran en el Resumen junto a sus vecinas, no al final |
 | 2.5.0 | **Cuidado de dispositivos**: último uso, última carga y aviso para cargar; botones *Usado* y *Cargado* en cada fila; tarjeta en el Resumen con lo que toca cargar y lo que lleva más de 6 meses sin usarse. Fechas largas en meses («hace 10 meses») |
 | 2.4.0 | Revisión completa. Arreglos: nombres como «constructor» rompían la app; importar Excel juntaba filas con el mismo nombre; «1.299» se leía como 1,30 €; cerrar el formulario perdía los cambios sin avisar; dos ventanas se pisaban los datos; más de 30 enlaces borraban enlaces ajenos; tarjetas que no volvían a salir; recarga por versión nueva a mitad de algo; fórmulas en el CSV; contraste del tema claro. Nuevo: **autobloqueo** a los 5 min con contraseña, **copias de rescate** en Ajustes, columna **Id** en el CSV, menú del Resumen en dos columnas en el móvil |
 | 2.3.1 | **Guardar copia en Drive** rehecho con las reglas de Chrome Android: se comparte en el mismo toque (la copia, también la cifrada, ya está hecha), solo el archivo, siempre `.txt`; solo en pantallas táctiles, en el ordenador se descarga |
@@ -43,17 +45,27 @@ Orden de carga = orden de dependencia: `utils → logos → store → calc → s
 
 ## Pantallas
 
-**Resumen (el menú).** Arriba, el **buscador global**: busca en todas las secciones a la vez (archivados incluidos, marcados como tal) y, mientras tiene texto, sustituye al resto del Resumen por los resultados. `#trabajo` filtra por etiqueta y se combina con texto (`#trabajo google`); Esc lo vacía. Debajo, un recuadro por sección con su dato principal (gasto al mes, cuentas sin 2FA, apps migradas…); tocarlo abre la sección. No hay barra de navegación: cada sección vuelve con ‹ (o con el botón atrás del móvil) y el logo de la cabecera también lleva aquí. Si hay apps apuntadas, debajo sale **Cambio de móvil**: cuántas están migradas, una barra de progreso y la lista de las que faltan (primero las instaladas a medias). Cuando están todas, aparece *Empezar otro cambio de móvil*, que las devuelve a «Pendiente». Después, el gasto al mes y al año de las suscripciones activas (más el coste anual de los dominios, prorrateado), desglosado por categoría. Debajo, lo que pasa en los próximos 30 días: cobros, pruebas gratis que acaban, renovaciones, dominios y licencias que caducan y garantías que se acaban. Después, cuántas cuentas no tienen 2FA (empezando por las importantes) y, solo si hay algo que hacer, las copias de seguridad que tocan y las cuentas para borrar.
+**Resumen (el menú).** Arriba, el **buscador global**: busca en todas las secciones a la vez (archivados incluidos, marcados como tal) y, mientras tiene texto, sustituye al resto del Resumen por los resultados. `#trabajo` filtra por etiqueta y se combina con texto (`#trabajo google`); Esc lo vacía. Debajo, un recuadro por sección con su dato principal (gasto al mes, cuentas sin verificación, apps migradas…); tocarlo abre la sección. No hay barra de navegación: cada sección vuelve con ‹ (o con el botón atrás del móvil) y el logo de la cabecera también lleva aquí. Si hay apps apuntadas, debajo sale **Cambio de móvil**: cuántas están migradas, una barra de progreso y la lista de las que faltan (primero las instaladas a medias). Cuando están todas, aparece *Empezar otro cambio de móvil*, que las devuelve a «Pendiente». Después, el gasto al mes y al año de las suscripciones activas (más el coste anual de los dominios, prorrateado), desglosado por categoría. Debajo, lo que pasa en los próximos 30 días: cobros, pruebas gratis que acaban, renovaciones, dominios y licencias que caducan y garantías que se acaban. Después, cuántas cuentas no tienen verificación en dos pasos (empezando por las importantes) y, solo si hay algo que hacer, las copias de seguridad que tocan y las cuentas para borrar.
 
-**Suscripciones.** Servicio, categoría, precio, periodicidad, próximo cobro, fin de la prueba gratis, con quién se comparte y tu parte, cuenta asociada, método de pago, si está activa, web, logo y notas. Las inactivas no suman al gasto y van al final de su grupo. Una prueba gratis sale en «Próximos 30 días» en ámbar, para darla de baja antes del cobro.
+**Tarjetas nuevas del Resumen (2.6.0).** **🎁 Pruebas gratis**: cada prueba en curso con los días que quedan y lo que costará, y un botón 📅 para el calendario; también las que acabaron hace menos de una semana y siguen activas («ya cobra · ¿te diste de baja?»). **Revisión trimestral**: cuántas cosas llevan más de 3 meses sin tocarse y *Empezar la revisión*, que las enseña una a una con *Sigue igual*, *Editar*, *Archivar* y *Saltar*; ✕ la deja en pausa. **Tus correos**: cada email con cuántas cosas dependen de él, cuántas importantes y si el propio correo tiene verificación en dos pasos; tocarlo busca ese email en todo. **Dispositivos parados**: lo guardado o sin usar en 6 meses, con dónde está y su valor sumado. Todas salen solo cuando tienen algo, y se ordenan u ocultan en *Ajustes → Resumen*. La cifra del **Gasto** es más pequeña y no cuenta las pruebas en curso (las enseña aparte).
 
-**Cuentas.** Servicio, categoría, usuario o email, tipo de 2FA, cómo recuperarla, si es importante, estado (la uso / quiero borrarla / ya la he borrado), web, logo y notas. Sin contraseñas (ver Decisiones). Las marcadas «Quiero borrarla» salen en la tarjeta *Cuentas para borrar* del Resumen; las borradas no cuentan en Seguridad.
+**Deslizar** (en el móvil). En cualquier lista, deslizar una fila a la izquierda la archiva (o desarchiva), con *Deshacer*; a la derecha hace su acción rápida: pausar o reactivar en Suscripciones, ✓ migrada en Apps y Programas, *Hecha hoy* en Copias, *Usado hoy* en Dispositivos. Detrás de la fila se ve qué va a pasar.
+
+**Ficha de emergencia** (Ajustes → Ficha de emergencia, o desde la tarjeta *Tus correos*). Una página para imprimir o guardar en PDF con lo que necesitas si pierdes el móvil: tus correos (verificación, cómo recuperarlos y cuánto depende de cada uno), las cuentas importantes y cómo recuperarlas, los dispositivos con su número de serie y dónde están, lo que se cobra (importe, con qué se paga y dónde darlo de baja), dónde están las copias y dónde encontrar cada clave de licencia. Sin contraseñas. Lo archivado no sale. En el móvil cada fila se apila con sus etiquetas; al imprimir salen tablas en blanco y negro, sin cabecera ni botones.
+
+**Revisión por sección.** Si lo pendiente de revisar es de varias secciones, la tarjeta *Revisión trimestral* tiene un botón por sección («💳 Suscripciones 3») para hacerla a ratos.
+
+**Modo compacto** (Ajustes → Apariencia → Listas). Filas, logos y tarjetas más bajos, una sola línea de detalle y sin etiquetas en las filas: caben más en la pantalla.
+
+**Suscripciones.** Servicio, categoría, precio, periodicidad, próximo cobro, fin de la prueba gratis, con quién se comparte y tu parte, cuenta asociada, método de pago, si está activa, web, logo y notas. Las pausadas (sin *Activa*, insignia *Pausada*) no suman al gasto y van al final de su grupo. Las que están **en prueba gratis** van arriba, resaltadas en ámbar, con «Gratis», «🎁 Quedan N días», lo que costarán después, el primer cobro y el botón 📅; no suman al gasto hasta que acaba la prueba. También salen en «Próximos 30 días».
+
+**Cuentas.** Servicio, categoría, usuario o email, tipo de verificación en dos pasos (sin verificación, llave de acceso, llave física, app autenticadora, SMS o código por email), cómo recuperarla, si es importante, estado (la uso / quiero borrarla / ya la he borrado), web, logo y notas. Sin contraseñas (ver Decisiones). Las marcadas «Quiero borrarla» salen en la tarjeta *Cuentas para borrar* del Resumen; las borradas no cuentan en Seguridad.
 
 **Apps.** Las aplicaciones del móvil: nombre, categoría, estado en el cambio de móvil (pendiente, instalada, migrada, no la paso), cómo se entra (teléfono, email, Google, Apple…), cuenta o usuario, qué hay que pasar a mano (chats, autenticador, partidas…) y notas. El círculo ✓ de cada fila la marca como migrada sin abrir el formulario.
 
 **Programas.** Lo instalado en el ordenador: nombre, categoría, estado en el cambio de ordenador (pendiente, instalado, migrado, no lo paso), de dónde se instala, cuenta, qué hay que pasar (ajustes, extensiones, partidas, activar la licencia…), web de descarga y notas. Funciona igual que Apps: ✓ en cada fila y la tarjeta **Cambio de ordenador** en el Resumen con *Empezar otro cambio de ordenador*. Las licencias se enlazan al programa para tenerlas a mano al reinstalar.
 
-**Dispositivos (Equipos).** Nombre, tipo, marca y modelo, número de serie, fecha de compra, fin de garantía, precio, estado, **último uso**, **última carga**, **aviso para cargarlo** (sin aviso, cada mes, cada 3 o 6 meses) y notas. Cada fila tiene dos botones, **✋ Usado** y **🔋 Cargado**, que apuntan la fecha de hoy con *Deshacer* (no salen en lo vendido o roto). La insignia dice *Toca cargar* o *Cargar en N días* si tiene aviso, *Sin usar* si lleva más de 6 meses sin usarse, y si no, el estado. La tarjeta **Cuidado de dispositivos** del Resumen sale cuando hay algo de eso.
+**Dispositivos (Equipos).** Nombre, tipo, marca y modelo, número de serie, fecha de compra, fin de garantía, precio, estado, **dónde está**, **accesorios**, **valor estimado** (lo que sacarías vendiéndolo; sale a la derecha de la fila), **último uso**, **última carga**, **aviso para cargarlo** (sin aviso, cada mes, cada 3 o 6 meses) y notas. Cada fila tiene dos botones, **✋ Usado** y **🔋 Cargado**, que apuntan la fecha de hoy con *Deshacer* (no salen en lo vendido o roto). La insignia dice *Toca cargar* o *Cargar en N días* si tiene aviso, *Sin usar* si lleva más de 6 meses sin usarse, y si no, el estado. La tarjeta **Cuidado de dispositivos** del Resumen sale cuando hay algo de eso.
 
 **Licencias y claves.** Programa o juego, categoría, dónde está la clave (nunca la clave en sí), cuenta asociada, dónde se compró, fecha de compra, caducidad (vacía = para siempre), precio y notas. Las que caducan salen en «Próximos 30 días».
 
@@ -81,7 +93,7 @@ Orden de carga = orden de dependencia: `utils → logos → store → calc → s
 
 **Color de acento** (Ajustes → Apariencia). Ocho colores, cada uno ajustado para el tema oscuro y el claro.
 
-**Ajustes.** Tema y color, Resumen, contraseña, recordatorio de copia, guardar en Drive, descargar e importar copia, exportar CSV, importar desde Excel, botón *Instalar*, línea de versión y espacio (`Version-y-espacio.md`) y borrar todo.
+**Ajustes.** Cada bloque se pliega y despliega tocando su título, que resume lo que hay dentro (si hay contraseña, cuándo fue la última copia); *Copias de seguridad* sale abierto. Tema, color y modo compacto, Resumen, contraseña, recordatorio de copia, guardar en Drive, descargar e importar copia, exportar CSV, importar desde Excel, botón *Instalar*, línea de versión y espacio (`Version-y-espacio.md`) y borrar todo.
 
 Cada elemento lleva el logo de su marca: se busca por el campo *Logo* si lo rellenas, luego por el nombre, la web y cada palabra del nombre o del modelo («Pixel 8» → Google). Si la app no conoce la marca, salen las iniciales sobre un color fijo para ese nombre.
 
@@ -103,16 +115,16 @@ Cada lista se agrupa por categoría en el orden del catálogo, y a partir de 6 e
 
 | Dónde | Qué |
 |---|---|
-| `js/utils.js` | `VERSION = '2.5.0'` y `BUILD_DATE` — la fuente de verdad |
-| `sw.js` | `CACHE = 'vida-digital-v2.5.0'` |
-| `index.html` | `<html data-build="2.5.0">` |
+| `js/utils.js` | `VERSION = '2.7.0'` y `BUILD_DATE` — la fuente de verdad |
+| `sw.js` | `CACHE = 'vida-digital-v2.7.0'` |
+| `index.html` | `<html data-build="2.7.0">` |
 
 Si no coinciden, la app avisa al arrancar de que el navegador ha mezclado versiones.
 
 ## Personalización
 
 - **Colores:** variables de `:root` en `css/styles.css`; el tema claro solo las redefine en `:root[data-theme="light"]`.
-- **Catálogos** (categorías, tipos, periodicidades, 2FA, estados): arrays en `js/utils.js`. El formulario y el saneado leen los mismos.
+- **Catálogos** (categorías, tipos, periodicidades, verificación en dos pasos, estados): arrays en `js/utils.js`. El formulario y el saneado leen los mismos.
 - **Ventana de "próximos"**: el `30` de `C.upcoming(state, today, 30)` en `ui.js`.
 - **Punto de corte** móvil/escritorio: `900px` en la sección 13 del CSS.
 
@@ -175,7 +187,7 @@ Todo lo que se carga o se importa pasa por `cleanState()` en `store.js`, que rec
 
 | Esquema | Función | Qué hace |
 |---|---|---|
-| 1 | — | Esquema inicial. Ni la lista `apps` (1.1.0) ni los campos `trialEnd`, `sharedWith`, `myPrice`, `status` de cuentas y `logo` (2.0.0) ni las listas `licenses` y `copies` y el campo `links` (2.1.0) ni la lista `programs` y los campos `tags` y `archived` (2.2.0) necesitaron migración: el saneado les da su valor por defecto en los datos antiguos. |
+| 1 | — | Esquema inicial. Ni la lista `apps` (1.1.0) ni los campos `trialEnd`, `sharedWith`, `myPrice`, `status` de cuentas y `logo` (2.0.0) ni las listas `licenses` y `copies` y el campo `links` (2.1.0) ni la lista `programs` y los campos `tags` y `archived` (2.2.0) ni `reviewedAt`, `location`, `accessories`, `value` de dispositivos y el ajuste `density` (2.6.0) necesitaron migración: el saneado les da su valor por defecto en los datos antiguos. |
 
 ## Cómo extender
 
@@ -209,6 +221,13 @@ Todo lo que se carga o se importa pasa por `cleanState()` en `store.js`, que rec
 - **Copias de rescate** (`vidaDigital.rescue`, hasta 3). Lo que no se pudo abrir y no se debe perder: el sobre cifrado de *He olvidado la contraseña* y unos datos dañados al cargar. Se descargan o borran en *Ajustes → Copias de rescate*. Si no hay sitio para guardar el sobre, *He olvidado* no borra nada. *Borrar todos los datos* las borra también.
 - **Datos de una versión más nueva** (esquema mayor que el de la app, p. ej. una copia en caché vieja): se enseñan pero no se guarda nada, para no tirar lo que esta versión no conoce. Importar una copia así se rechaza.
 - **Cargar lo guardado.** Una batería de litio que se queda a cero meses en un cajón se estropea; cargarla cada pocos meses lo evita. Por eso el aviso de carga es por dispositivo y viene apagado: un móvil que usas a diario no lo necesita. «Sin usar» son 6 meses (`IDLE_DAYS` en `calc.js`): lo bastante para preguntarse si guardarlo, venderlo o archivarlo.
+- **Una prueba gratis no es gasto todavía.** Una suscripción activa con *Fin de la prueba* de hoy en adelante está en prueba (`calc.inTrial`): no suma al gasto ni a su sección, y su «próximo cobro» es el fin de la prueba. Se enseña aparte lo que costaría. El día que acaba, ya cuenta; si sigue activa una semana después, la tarjeta pregunta «¿te diste de baja?».
+- **El aviso de la prueba es un `.ics`**, no una notificación: una web no puede avisar con la app cerrada, el calendario sí. Evento de día completo el día antes, con alarma a las 9:00 (`TRIGGER:PT9H`). Las líneas se parten a 75 bytes, como pide el estándar. El toast ofrece además *Google Calendar*, porque la app de Google Calendar en Android no abre `.ics`; ese botón sí manda el nombre de la suscripción a Google (solo si lo pulsas).
+- **Revisión trimestral** (`calc.reviewQueue`, `REVIEW_DAYS` 91). Cuenta la última vez que se tocó algo: creado, editado o «Sigue igual» (`reviewedAt`, que no cambia `updatedAt`). La cola se calcula al empezar y cada paso salta lo que ya no hace falta (lo editaste o archivaste mientras). Las cuentas borradas y los equipos vendidos no se revisan.
+- **Tus correos** (`calc.emails`) buscan un email en el *Usuario* de las cuentas y en la *Cuenta asociada* de suscripciones, apps, programas y licencias, sin distinguir mayúsculas y aunque lleve texto alrededor. La cuenta «del propio correo» es la de categoría *Correo* o la que se llama como el dominio (Gmail para @gmail.com).
+- **Deslizar** (`ui.initSwipe`) solo con el dedo (`pointerType` no `mouse`), con `touch-action: pan-y` para que el desplazamiento vertical siga siendo del navegador. Hay que pasar 80 px; hacia un lado sin acción la fila apenas se mueve. El clic que el navegador manda al soltar se descarta. Archivar deslizando tiene *Deshacer*, como siempre.
+- **Nombres antiguos de las opciones** (`alt` en los catálogos de `utils.js`, p. ej. «Sin 2FA» → «Sin verificación»). Los datos guardan el id, así que cambiar el nombre visible no toca nada; `alt` es solo para que un CSV exportado antes siga importándose bien.
+- **La ficha de emergencia se imprime con `window.print()`** y una hoja `@media print` que quita cabecera, botones y avisos y pasa a blanco y negro. No se genera ningún archivo: el PDF lo hace el diálogo de imprimir del sistema, así que nada sale de la app.
 - **CSV sin fórmulas.** Una celda que empieza por `= + - @` sale con un apóstrofo delante, para que Excel no la ejecute; al importar se quita.
 - **La app empieza vacía y tus datos no van en el código.** El repositorio de GitHub Pages es público; meter tus cuentas como datos de partida las publicaría. Se cargan importando un JSON que no se sube.
 - **El próximo cobro no se reescribe.** Se guarda la fecha que pusiste y `calc.nextCharge()` le suma periodos enteros hasta hoy, siempre desde la fecha original: un cobro el día 31 pasa por el 28 de febrero y vuelve al 31 en marzo.
@@ -236,5 +255,5 @@ Todo lo que se carga o se importa pasa por `cleanState()` en `store.js`, que rec
 
 - Los datos solo existen en ese navegador: PC y móvil no se sincronizan. Exporta e importa para pasarlos.
 - Una sola moneda (euros).
-- No hay avisos con la app cerrada: una web no puede prometer recordatorios fiables. Los vencimientos se ven al abrirla.
+- No hay avisos con la app cerrada: una web no puede prometer recordatorios fiables. Los vencimientos se ven al abrirla; para las pruebas gratis, el 📅 pone el aviso en tu calendario.
 - El tope es el de `localStorage`, 5 MB compartidos con tus otras apps de GitHub Pages; con cientos de elementos se queda muy lejos.

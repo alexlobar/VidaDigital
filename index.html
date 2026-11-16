@@ -2,7 +2,7 @@
 <!-- data-build tiene que coincidir con VERSION en js/utils.js y con CACHE en
      sw.js. Si el navegador sirve un index.html de una versión y unos .js de
      otra, la app lo detecta y avisa en vez de quedarse sin responder. -->
-<html lang="es" data-theme="dark" data-build="2.5.0">
+<html lang="es" data-theme="dark" data-build="2.7.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -76,6 +76,14 @@
         <!-- El orden y lo que se ve de estas tarjetas se elige en Ajustes →
              Resumen; ui.js las recoloca dentro de homeGrid. -->
         <div class="home-grid" id="homeGrid">
+          <!-- Solo si hay pruebas gratis en curso (o que acabaron hace menos
+               de una semana y siguen activas: ya te cobran). -->
+          <article class="card trials" id="trialsCard" hidden>
+            <h2 class="card__title">🎁 Pruebas gratis</h2>
+            <p class="security__line" id="trialsLine">—</p>
+            <ul class="events" id="trialsList"></ul>
+          </article>
+
           <!-- Las dos de cambio de equipo solo aparecen si hay apps o
                programas apuntados: mientras dura el cambio, es lo primero
                que se quiere ver. -->
@@ -109,7 +117,19 @@
             <h2 class="card__title">Gasto</h2>
             <p class="spend__big"><span id="spendMonth">0 €</span><span class="spend__unit"> al mes</span></p>
             <p class="spend__sub" id="spendYear">—</p>
+            <p class="spend__trial" id="spendTrial" hidden></p>
             <ul class="bars" id="spendCats"></ul>
+          </article>
+
+          <!-- Solo si hay algo sin tocar ni revisar en más de 3 meses. -->
+          <article class="card" id="reviewCard" hidden>
+            <h2 class="card__title">Revisión trimestral</h2>
+            <p class="security__line" id="reviewLine">—</p>
+            <div class="btn-row">
+              <button type="button" class="btn btn--primary" id="btnReview">Empezar la revisión</button>
+            </div>
+            <!-- O solo una sección: un botón por cada una que tenga algo. -->
+            <div class="tagbar review__kinds" id="reviewKinds" role="group" aria-label="Revisar solo una sección"></div>
           </article>
 
           <article class="card" id="upcomingCard">
@@ -124,6 +144,17 @@
             <ul class="events" id="securityList"></ul>
           </article>
 
+          <!-- Qué depende de cada email: solo si hay emails apuntados como
+               usuario de una cuenta o como cuenta asociada. -->
+          <article class="card" id="emailsCard" hidden>
+            <h2 class="card__title">Tus correos</h2>
+            <p class="security__line" id="emailsLine">—</p>
+            <ul class="events" id="emailsList"></ul>
+            <div class="btn-row card__actions">
+              <button type="button" class="btn" data-view="emergency">📄 Ficha de emergencia</button>
+            </div>
+          </article>
+
           <!-- Solo si alguna copia está atrasada, toca esta semana o nunca se ha hecho. -->
           <article class="card" id="copiesCard" hidden>
             <h2 class="card__title">Copias de seguridad</h2>
@@ -136,6 +167,14 @@
             <h2 class="card__title">Cuidado de dispositivos</h2>
             <p class="security__line" id="careLine">—</p>
             <ul class="events" id="careList"></ul>
+          </article>
+
+          <!-- Solo si hay dispositivos guardados o sin usar en 6 meses. -->
+          <article class="card" id="storedCard" hidden>
+            <h2 class="card__title">Dispositivos parados</h2>
+            <p class="stored__big" id="storedBig"><span id="storedTotal">0 €</span><span class="spend__unit"> en cajones</span></p>
+            <p class="spend__sub" id="storedLine">—</p>
+            <ul class="events" id="storedList"></ul>
           </article>
 
           <!-- Solo si hay cuentas marcadas como "Quiero borrarla". -->
@@ -315,8 +354,11 @@
           <h1 class="view__title view__heading" id="settingsTitle">Ajustes</h1>
         </div>
 
-        <div class="card settings">
-          <h2 class="card__title">Apariencia</h2>
+        <!-- Cada bloque se pliega: en el móvil, Ajustes cabe en una
+             pantalla y se abre solo lo que se busca. -->
+        <details class="card settings">
+          <summary class="settings__summary"><h2 class="card__title">Apariencia</h2>
+            <span class="settings__hint">Tema, color y tamaño de las listas</span></summary>
           <label class="row">
             <span>Tema</span>
             <select id="setTheme">
@@ -324,35 +366,57 @@
               <option value="light">Claro</option>
             </select>
           </label>
+          <label class="row">
+            <span>Listas</span>
+            <select id="setDensity">
+              <option value="comfy">Cómodas</option>
+              <option value="compact">Compactas: caben más</option>
+            </select>
+          </label>
           <div class="row row--stack">
             <span id="accentLabel">Color</span>
             <!-- Las muestras salen de VD.utils.ACCENTS. -->
             <div class="swatches" id="setAccent" role="radiogroup" aria-labelledby="accentLabel"></div>
           </div>
-        </div>
+        </details>
 
-        <div class="card settings">
-          <h2 class="card__title">Resumen</h2>
+        <details class="card settings">
+          <summary class="settings__summary"><h2 class="card__title">Resumen</h2>
+            <span class="settings__hint">Qué tarjetas y secciones ves, y en qué orden</span></summary>
           <p class="settings__note">Ordena con ↑ ↓ y desmarca lo que no quieras ver. Una sección oculta
-            sigue existiendo: se encuentra con el buscador.</p>
+            sigue existiendo: se encuentra con el buscador. Las tarjetas que dependen de tus datos
+            (pruebas gratis, copias…) solo salen cuando tienen algo que enseñar.</p>
           <h3 class="settings__sub">Secciones del menú</h3>
           <ul class="layout" id="layoutSections"></ul>
           <h3 class="settings__sub">Tarjetas</h3>
           <ul class="layout" id="layoutCards"></ul>
-        </div>
+        </details>
 
-        <div class="card settings">
-          <h2 class="card__title">Contraseña</h2>
+        <details class="card settings">
+          <summary class="settings__summary"><h2 class="card__title">Contraseña</h2>
+            <span class="settings__hint" id="pwHint">—</span></summary>
           <p class="settings__note" id="pwStatus">—</p>
           <div class="btn-row">
             <button type="button" class="btn btn--primary" id="btnPwSet">Poner contraseña</button>
             <button type="button" class="btn" id="btnPwChange">Cambiar contraseña</button>
             <button type="button" class="btn btn--ghost-danger" id="btnPwRemove">Quitar contraseña</button>
           </div>
-        </div>
+        </details>
 
-        <div class="card settings">
-          <h2 class="card__title">Copias de seguridad</h2>
+        <details class="card settings">
+          <summary class="settings__summary"><h2 class="card__title">Ficha de emergencia</h2>
+            <span class="settings__hint">Lo necesario para recuperarlo todo, en papel</span></summary>
+          <p class="settings__note">Una página con tus correos, las cuentas importantes y cómo recuperarlas,
+            los números de serie de tus equipos, lo que se cobra y con qué, y dónde están tus copias.
+            Sin contraseñas. Imprímela o guárdala en PDF y tenla fuera del móvil: si lo pierdes, es lo que necesitas.</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn--primary" data-view="emergency">Ver la ficha</button>
+          </div>
+        </details>
+
+        <details class="card settings" open>
+          <summary class="settings__summary"><h2 class="card__title">Copias de seguridad</h2>
+            <span class="settings__hint" id="backupHint">—</span></summary>
           <p class="settings__note" id="backupStatus">—</p>
           <label class="row">
             <span>Recordarme exportar</span>
@@ -375,10 +439,11 @@
           <p class="settings__note">Los datos viven solo en este navegador: el ordenador y el móvil
             no se sincronizan, y borrar los datos de navegación los borra. Para pasar de uno a otro,
             exporta aquí e importa allí.</p>
-        </div>
+        </details>
 
-        <div class="card settings">
-          <h2 class="card__title">Esta instalación</h2>
+        <details class="card settings">
+          <summary class="settings__summary"><h2 class="card__title">Esta instalación</h2>
+            <span class="settings__hint" id="buildHintShort">Versión e instalar la app</span></summary>
           <!-- Botón propio: Chrome Android bloquea su menú "Instalar app" si
                ya hay otra app instalada en alexlobar.github.io
                (ver PWA-Android-ya-instalada.md). Solo aparece cuando el
@@ -396,7 +461,7 @@
             <span class="build__value" id="buildCache">—</span>
           </div>
           <p class="settings__note" id="buildHint" hidden></p>
-        </div>
+        </details>
 
         <!-- Solo si hay algo: el sobre cifrado de "He olvidado la
              contraseña" o unos datos que llegaron dañados. -->
@@ -407,16 +472,34 @@
           <ul class="layout" id="rescueList"></ul>
         </div>
 
-        <div class="card settings">
-          <h2 class="card__title">Borrar</h2>
+        <details class="card settings">
+          <summary class="settings__summary"><h2 class="card__title">Borrar</h2>
+            <span class="settings__hint">Empezar de cero en este navegador</span></summary>
           <p class="settings__note">Borra todo lo apuntado en este navegador. Exporta antes una copia.</p>
           <div class="btn-row">
             <button type="button" class="btn btn--danger" id="btnReset">Borrar todos los datos</button>
           </div>
-        </div>
+        </details>
 
         <!-- El texto cambia si hay contraseña (ui.renderSettings). -->
         <p class="privacy" id="privacyNote">🔒 Aquí no se guardan contraseñas ni números de tarjeta.</p>
+      </section>
+
+      <!-- ══ FICHA DE EMERGENCIA ══
+           Lo necesario para recuperarlo todo si pierdes el móvil, en una
+           página para imprimir o guardar en PDF. Sin contraseñas. ui.js la
+           rellena (renderEmergency); al imprimir solo sale esta vista. -->
+      <section class="view" id="view-emergency" hidden aria-labelledby="emergencyTitle">
+        <div class="view__head no-print">
+          <button type="button" class="icon-btn back" data-back aria-label="Volver al resumen" title="Volver">‹</button>
+          <div class="view__heading">
+            <h1 class="view__title" id="emergencyTitle">Ficha de emergencia</h1>
+            <p class="view__sub">Para recuperarlo todo si pierdes el móvil. Sin contraseñas.
+              En <em>Imprimir</em> también puedes guardarla en PDF.</p>
+          </div>
+          <button type="button" class="btn btn--primary" id="btnPrint">🖨️ Imprimir</button>
+        </div>
+        <div class="emergency" id="emergencyBody"></div>
       </section>
 
     </main>
@@ -484,6 +567,30 @@
         <button type="submit" class="btn btn--primary" id="btnImportRun">Importar</button>
       </footer>
     </form>
+  </dialog>
+
+  <!-- ══ REVISIÓN TRIMESTRAL ══
+       Uno a uno, lo que lleva más de 3 meses sin tocarse: ¿sigue igual,
+       lo editas o lo archivas? Editar abre el formulario encima. -->
+  <dialog class="modal modal--small" id="reviewModal" aria-labelledby="reviewTitle">
+    <div class="modal__form">
+      <header class="modal__head">
+        <h2 class="modal__title" id="reviewTitle">Revisión trimestral</h2>
+        <button type="button" class="icon-btn" id="btnReviewClose" aria-label="Terminar la revisión">✕</button>
+      </header>
+      <div class="modal__body modal__body--single">
+        <p class="review__progress" id="reviewProgress" role="status">—</p>
+        <div class="review__item" id="reviewItem"></div>
+        <p class="settings__note">¿Sigue igual? Si ya no lo usas, archívalo: deja de contar en el gasto y
+          en los avisos, pero no se pierde.</p>
+      </div>
+      <footer class="modal__foot review__actions">
+        <button type="button" class="btn btn--ghost" id="btnReviewSkip">Saltar</button>
+        <button type="button" class="btn" id="btnReviewArchive">Archivar</button>
+        <button type="button" class="btn" id="btnReviewEdit">Editar</button>
+        <button type="button" class="btn btn--primary" id="btnReviewOk">✓ Sigue igual</button>
+      </footer>
+    </div>
   </dialog>
 
   <!-- ══ CONTRASEÑA ══

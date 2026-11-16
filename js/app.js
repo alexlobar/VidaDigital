@@ -33,7 +33,7 @@ VD.app = (function () {
     Object.keys(dirty).forEach(function (k) { delete dirty[k]; });
 
     if (d.all || d.settings) {
-      UI.applyTheme(S.getSettings().theme, S.getSettings().accent);
+      UI.applyTheme(S.getSettings().theme, S.getSettings().accent, S.getSettings().density);
       UI.renderSettings(today);
     }
     U.KINDS.forEach(function (k) {
@@ -42,6 +42,7 @@ VD.app = (function () {
     // El resumen lo cruza todo: cualquier cambio en los datos le afecta,
     // y los ajustes deciden qué tarjetas y secciones enseña.
     if (d.all || d.home || d.settings) UI.renderHome(today);
+    if (d.all && view === 'emergency') UI.renderEmergency(today);
   }
 
   function renderAll() {
@@ -92,6 +93,7 @@ VD.app = (function () {
       else history.replaceState(null, '', url);
     }
     if (view === 'settings') UI.renderBuildInfo();
+    if (view === 'emergency') UI.renderEmergency(today);
   }
 
   /** ‹ de cada sección: vuelve al Resumen. */
@@ -188,14 +190,172 @@ VD.app = (function () {
     const f = UI.formState();
     const item = f.kind && f.id ? S.getItem(f.kind, f.id) : null;
     if (!item) return;
-    const archive = !item.archived;
-    S.setArchived(f.kind, f.id, archive);
     UI.closeForm();
+    toggleArchived(f.kind, f.id);
+  }
+
+  /** Archiva o desarchiva (formulario, deslizar o revisión), con Deshacer. */
+  function toggleArchived(kindId, id) {
+    const item = S.getItem(kindId, id);
+    if (!item) return;
+    const archive = !item.archived;
+    S.setArchived(kindId, id, archive);
     UI.toast(archive ? '«' + item.name + '» archivado: ya no cuenta en el gasto ni en los avisos.'
                      : '«' + item.name + '» vuelve a estar activo.', {
       icon: archive ? '🗄️' : '↩️',
-      action: { label: 'Deshacer', onClick: function () { S.setArchived(f.kind, f.id, !archive); } }
+      action: { label: 'Deshacer', onClick: function () { S.setArchived(kindId, id, !archive); } }
     });
+  }
+
+  /** Pausar o reactivar una suscripción (deslizando), con Deshacer. */
+  function toggleActive(id) {
+    const sub = S.getItem('subs', id);
+    if (!sub) return;
+    const active = !sub.active;
+    S.saveItem('subs', { id: id, active: active });
+    UI.toast(active ? '«' + sub.name + '» reactivada: vuelve a contar en el gasto.'
+                    : '«' + sub.name + '» pausada: ya no cuenta en el gasto ni en los cobros.', {
+      icon: active ? '▶️' : '⏸️',
+      action: { label: 'Deshacer', onClick: function () { S.saveItem('subs', { id: id, active: !active }); } }
+    });
+  }
+
+  /** Deslizar una fila: derecha, su acción rápida; izquierda, archivar. */
+  function onSwipe(e) {
+    const d = e.detail || {};
+    const item = d.kind && d.id ? S.getItem(d.kind, d.id) : null;
+    if (!item) return;
+    if (d.side === 'left') toggleArchived(d.kind, d.id);
+    else if (d.kind === 'subs') toggleActive(d.id);
+    else if (d.kind === 'copies') markCopyDone(d.id);
+    else if (d.kind === 'devices') markDeviceToday(d.id, 'lastUsed');
+    else if (MOVES[d.kind]) toggleMigrated(d.kind, d.id);
+  }
+
+  /* ── Pruebas gratis: aviso en el calendario ───────────────
+     Un .ics con un evento de día completo el día antes de que acabe la
+     prueba y una alarma a las 9:00: el calendario del móvil o del
+     ordenador avisa aunque no abras la app. Y, por si tu calendario es
+     Google y el móvil no abre .ics, el aviso trae un botón para crearlo
+     allí directamente. ─────────────────────────────────────── */
+
+  function icsText(s) {
+    return String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  }
+
+  /** Las líneas de un .ics no pueden pasar de 75 bytes: se parten con "\r\n ". */
+  function icsFold(line) {
+    const enc = new TextEncoder();
+    let out = '';
+    let bytes = 0;
+    Array.from(line).forEach(function (ch) {
+      const n = enc.encode(ch).length;
+      if (bytes + n > 74) { out += '\r\n '; bytes = 1; }
+      out += ch;
+      bytes += n;
+    });
+    return out;
+  }
+
+  function trialReminder(sub) {
+    // El día antes, para tener tiempo de darse de baja; si ya es tarde, hoy.
+    let day = U.addDaysKey(sub.trialEnd, -1);
+    if (day < today) day = today;
+    const then = sub.price ? ' Después cobra ' + U.money(VD.calc.myAmount(sub)) + '.' : '';
+    return {
+      day: day,
+      title: '🎁 Acaba la prueba gratis de ' + sub.name,
+      text: 'La prueba gratis de ' + sub.name + ' acaba el ' + U.formatDate(sub.trialEnd) + '.' + then +
+            ' Si no la quieres, date de baja antes.'
+    };
+  }
+
+  function trialCalendar(id) {
+    const sub = S.getItem('subs', id);
+    if (!sub || !sub.trialEnd) return;
+    const r = trialReminder(sub);
+    const ymd = function (key) { return key.replace(/-/g, ''); };
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    const lines = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vida digital//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'BEGIN:VEVENT',
+      'UID:' + sub.id + '-prueba-' + ymd(sub.trialEnd) + '@vida-digital',
+      'DTSTAMP:' + stamp,
+      'DTSTART;VALUE=DATE:' + ymd(r.day),
+      'DTEND;VALUE=DATE:' + ymd(U.addDaysKey(r.day, 1)),
+      'SUMMARY:' + icsText(r.title),
+      'DESCRIPTION:' + icsText(r.text),
+      'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(r.title), 'TRIGGER:PT9H', 'END:VALARM',
+      'END:VEVENT', 'END:VCALENDAR'
+    ];
+    const slug = U.plain(sub.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'suscripcion';
+    download('fin-prueba-' + slug + '.ics', lines.map(icsFold).join('\r\n') + '\r\n', 'text/calendar;charset=utf-8');
+
+    const google = 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+      '&text=' + encodeURIComponent(r.title) +
+      '&dates=' + ymd(r.day) + '/' + ymd(U.addDaysKey(r.day, 1)) +
+      '&details=' + encodeURIComponent(r.text);
+    UI.toast('Aviso descargado: ábrelo y tu calendario te avisará el ' + U.formatDate(r.day) + '.', {
+      icon: '📅', duration: 9000,
+      action: { label: 'Google Calendar', onClick: function () { window.open(google, '_blank', 'noopener'); } }
+    });
+  }
+
+  /* ── Revisión trimestral ──────────────────────────────────
+     La cola se calcula al empezar. Cada paso salta solo lo que ya no
+     hace falta revisar (lo editaste, archivaste o borraste mientras). ─ */
+
+  let review = null;     // { queue: [{kind, id}], pos, kept, archived }
+
+  /** Toda la cola o, con kindId, solo esa sección. */
+  function startReview(kindId) {
+    const q = VD.calc.reviewQueue(S.getState(), today).filter(function (x) {
+      return typeof kindId !== 'string' || x.kind === kindId;
+    });
+    if (!q.length) { UI.toast('Nada que revisar: todo está al día.', { icon: '✅' }); return; }
+    review = { queue: q.map(function (x) { return { kind: x.kind, id: x.item.id }; }), pos: 0, kept: 0, archived: 0 };
+    UI.openReview();
+    reviewStep();
+  }
+
+  function stillDue(entry) {
+    const it = S.getItem(entry.kind, entry.id);
+    if (!it || it.archived) return null;
+    const last = VD.calc.lastTouch(it);
+    return last && last <= U.addDaysKey(today, -VD.calc.REVIEW_DAYS) ? it : null;
+  }
+
+  function reviewStep() {
+    if (!review) return;
+    while (review.pos < review.queue.length && !stillDue(review.queue[review.pos])) review.pos++;
+    if (review.pos >= review.queue.length) { UI.closeReview(); return; }
+    const e = review.queue[review.pos];
+    UI.renderReviewItem(e.kind, S.getItem(e.kind, e.id), review.pos + 1, review.queue.length, today);
+  }
+
+  function reviewAnswer(what) {
+    if (!review || review.pos >= review.queue.length) return;
+    const e = review.queue[review.pos];
+    if (what === 'edit') { UI.openForm(e.kind, S.getItem(e.kind, e.id)); return; }
+    if (what === 'ok') { S.markReviewed(e.kind, e.id); review.kept++; }
+    if (what === 'archive') { S.setArchived(e.kind, e.id, true); review.archived++; }
+    review.pos++;
+    reviewStep();
+  }
+
+  /** Al cerrar el diálogo (✕, Esc o al acabar la cola): el resumen de lo hecho. */
+  function onReviewClosed() {
+    if (!review) return;
+    const r = review;
+    review = null;
+    const left = VD.calc.reviewQueue(S.getState(), today).length;
+    const done = [];
+    if (r.kept) done.push(r.kept + (r.kept === 1 ? ' sigue igual' : ' siguen igual'));
+    if (r.archived) done.push(r.archived + (r.archived === 1 ? ' archivado' : ' archivados'));
+    UI.toast((left ? 'Revisión en pausa' : '✅ Revisión terminada') + (done.length ? ': ' + done.join(', ') : '') +
+             (left ? '. ' + (left === 1 ? 'Queda 1' : 'Quedan ' + left) + ' para otro rato.' : '.'),
+             { type: left ? '' : 'success', icon: '🔎' });
   }
 
   /* ── Cambio de móvil y de ordenador ───────────────────────── */
@@ -652,7 +812,7 @@ VD.app = (function () {
 
       const t = e.target.closest('[data-back], [data-view], [data-add], [data-migrate], [data-copy-done], ' +
                                  '[data-open-id], [data-tag-filter], [data-toggle-archived], [data-import-excel], ' +
-                                 '[data-device-used], [data-device-charged], ' +
+                                 '[data-device-used], [data-device-charged], [data-trial-cal], [data-email], [data-review-kind], ' +
                                  '[data-accent], [data-layout-move], [data-rescue-download], [data-rescue-delete], ' +
                                  '.item[data-id], .event[data-id]');
       if (!t) return;
@@ -674,6 +834,14 @@ VD.app = (function () {
       else if (t.dataset.tagFilter) { UI.setTagFilter(t.dataset.kind, t.dataset.tagFilter); UI.renderList(t.dataset.kind, today); }
       else if (t.dataset.toggleArchived) { UI.toggleArchived(t.dataset.toggleArchived); UI.renderList(t.dataset.toggleArchived, today); }
       else if (t.dataset.openId) openLinked(t.dataset.openKind, t.dataset.openId);
+      else if (t.dataset.trialCal) trialCalendar(t.dataset.trialCal);
+      else if (t.dataset.reviewKind) startReview(t.dataset.reviewKind);
+      else if (t.dataset.email) {
+        // Tus correos: todo lo que cuelga de ese email, con el buscador global.
+        els.globalSearch.value = t.dataset.email;
+        UI.renderGlobal(today);
+        window.scrollTo(0, 0);
+      }
       else if (t.dataset.copyDone) markCopyDone(t.dataset.copyDone);
       else if (t.dataset.deviceUsed) markDeviceToday(t.dataset.deviceUsed, 'lastUsed');
       else if (t.dataset.deviceCharged) markDeviceToday(t.dataset.deviceCharged, 'lastCharged');
@@ -686,6 +854,7 @@ VD.app = (function () {
     window.addEventListener('popstate', function () {
       view = UI.showView(location.hash.slice(1) || 'home');
       if (view === 'settings') UI.renderBuildInfo();
+      if (view === 'emergency') UI.renderEmergency(today);
     });
 
     U.KINDS.forEach(function (k) {
@@ -748,8 +917,28 @@ VD.app = (function () {
       e.preventDefault();
       requestCloseForm();
     });
-    // Al cerrarse por lo que sea, se limpia el estado del formulario.
-    els.itemModal.addEventListener('close', UI.closeForm);
+    // Al cerrarse por lo que sea, se limpia el estado del formulario. Si
+    // venía de la revisión, se sigue con el siguiente.
+    els.itemModal.addEventListener('close', function () {
+      UI.closeForm();
+      if (review) reviewStep();
+    });
+
+    // Revisión trimestral
+    els.btnReview.addEventListener('click', function () { startReview(); });
+
+    // Ficha de emergencia: el diálogo de imprimir del sistema (también
+    // "Guardar como PDF"). El CSS de impresión deja solo la ficha.
+    els.btnPrint.addEventListener('click', function () { window.print(); });
+    els.btnReviewOk.addEventListener('click', function () { reviewAnswer('ok'); });
+    els.btnReviewArchive.addEventListener('click', function () { reviewAnswer('archive'); });
+    els.btnReviewSkip.addEventListener('click', function () { reviewAnswer('skip'); });
+    els.btnReviewEdit.addEventListener('click', function () { reviewAnswer('edit'); });
+    els.btnReviewClose.addEventListener('click', UI.closeReview);
+    els.reviewModal.addEventListener('close', onReviewClosed);
+
+    // Deslizar las filas en el móvil (ui.js detecta el gesto).
+    document.addEventListener('vd:swipe', onSwipe);
     // Clic en el fondo oscuro: el propio <dialog> es el destino.
     els.itemModal.addEventListener('click', function (e) {
       if (e.target === els.itemModal) requestCloseForm();
@@ -761,6 +950,7 @@ VD.app = (function () {
     });
 
     els.setTheme.addEventListener('change', function () { S.setSetting('theme', els.setTheme.value); });
+    els.setDensity.addEventListener('change', function () { S.setSetting('density', els.setDensity.value); });
     els.setBackup.addEventListener('change', function () { S.setSetting('backupDays', Number(els.setBackup.value)); });
     els.btnExportJson.addEventListener('click', exportJson);
     els.btnExportCsv.addEventListener('click', exportCsv);
@@ -813,7 +1003,7 @@ VD.app = (function () {
   function busy() {
     const els = UI.els;
     const lockTyping = !els.lockScreen.hidden && !!els.lockInput.value;
-    return els.itemModal.open || els.pwModal.open || els.importModal.open || lockTyping;
+    return els.itemModal.open || els.pwModal.open || els.importModal.open || els.reviewModal.open || lockTyping;
   }
 
   function safeReload() {

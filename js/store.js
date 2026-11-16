@@ -25,6 +25,7 @@ VD.store = (function () {
   const MAX_TAGS = 10;               // etiquetas por elemento
   const MAX_TAG = 24;                // caracteres por etiqueta
   const THEMES = ['dark', 'light'];
+  const DENSITIES = ['comfy', 'compact'];   // modo cómodo o compacto de las listas
   const BACKUP_DAYS = [0, 7, 14, 30];   // 0 = no recordar
 
   let state = null;
@@ -96,7 +97,9 @@ VD.store = (function () {
       createdAt: U.isValidKey(raw.createdAt) ? raw.createdAt : U.todayKey(),
       updatedAt: U.isValidKey(raw.updatedAt) ? raw.updatedAt : null,
       // No es un campo del formulario: se cambia con el botón Archivar.
-      archived: raw.archived === true
+      archived: raw.archived === true,
+      // Última vez que la revisión trimestral lo dio por bueno ("Sigue igual").
+      reviewedAt: U.isValidKey(raw.reviewedAt) ? raw.reviewedAt : null
     };
     kind.fields.forEach(function (f) { item[f.key] = cleanField(f, raw[f.key]); });
 
@@ -106,15 +109,20 @@ VD.store = (function () {
   /**
    * Orden y visibilidad de las tarjetas o secciones del Resumen:
    * { order: [ids], hidden: [ids] }. Los ids que ya no existen se caen y
-   * los que falten (una tarjeta nueva de una versión posterior) se añaden
-   * al final, visibles: si no, nunca los verías.
+   * los que falten (una tarjeta nueva de una versión posterior) entran
+   * visibles, detrás de la que les precede en el catálogo: así "Pruebas
+   * gratis" sale arriba y no perdida al final.
    */
   function cleanLayout(raw, catalog) {
     const ids = catalog.map(function (c) { return c.id; });
     const r = raw && typeof raw === 'object' ? raw : {};
     const order = (Array.isArray(r.order) ? r.order : [])
       .filter(function (id, i, all) { return ids.indexOf(id) >= 0 && all.indexOf(id) === i; });
-    ids.forEach(function (id) { if (order.indexOf(id) < 0) order.push(id); });
+    ids.forEach(function (id, i) {
+      if (order.indexOf(id) >= 0) return;
+      const prev = i > 0 ? order.indexOf(ids[i - 1]) : -1;
+      order.splice(prev + 1, 0, id);
+    });
     const hidden = (Array.isArray(r.hidden) ? r.hidden : [])
       .filter(function (id, i, all) { return ids.indexOf(id) >= 0 && all.indexOf(id) === i; });
     return { order: order, hidden: hidden };
@@ -129,6 +137,7 @@ VD.store = (function () {
       settings: {
         theme: THEMES.indexOf(s.theme) >= 0 ? s.theme : 'dark',
         accent: U.byId(U.ACCENTS, s.accent) ? s.accent : U.ACCENTS[0].id,
+        density: DENSITIES.indexOf(s.density) >= 0 ? s.density : 'comfy',
         backupDays: BACKUP_DAYS.indexOf(Number(s.backupDays)) >= 0 ? Number(s.backupDays) : 14,
         lastExport: U.isValidKey(s.lastExport) ? s.lastExport : null,
         homeCards: cleanLayout(s.homeCards, U.HOME_CARDS),
@@ -855,6 +864,14 @@ VD.store = (function () {
     commit('settings');
   }
 
+  /** Revisión trimestral: "sigue igual" sin tocar nada más del elemento. */
+  function markReviewed(kindId, id) {
+    const item = getItem(kindId, id);
+    if (!item) return;
+    item.reviewedAt = U.todayKey();
+    commit('items', { kind: kindId });
+  }
+
   /* Tarjetas (list 'homeCards') y secciones ('homeSections') del Resumen. */
 
   /** Sube (dir -1) o baja (dir 1) un elemento un puesto. */
@@ -915,7 +932,7 @@ VD.store = (function () {
     getItems: getItems, getItem: getItem, getLinked: getLinked, resolveLink: resolveLink,
     saveItem: saveItem, removeItem: removeItem, restoreItem: restoreItem,
     resetMigration: resetMigration, setArchived: setArchived, importItems: importItems,
-    setSetting: setSetting, markExported: markExported,
+    setSetting: setSetting, markExported: markExported, markReviewed: markReviewed,
     replaceState: replaceState, reset: reset,
     storageUse: storageUse,
     KEY: KEY, BACKUP_KEY: BACKUP_KEY, BACKUP_DAYS: BACKUP_DAYS

@@ -14,7 +14,7 @@ VD.ui = (function () {
   const $ = U.$;
   const el = U.createEl;
 
-  const VIEWS = ['home', 'subs', 'accounts', 'apps', 'programs', 'devices', 'licenses', 'copies', 'webs', 'settings'];
+  const VIEWS = ['home', 'subs', 'accounts', 'apps', 'programs', 'devices', 'licenses', 'copies', 'webs', 'settings', 'emergency'];
 
   /* Las dos listas de cambio de equipo: misma lógica, distinto texto. */
   const MIGRATIONS = {
@@ -66,7 +66,13 @@ VD.ui = (function () {
       'setTheme', 'setBackup', 'backupStatus',
       'btnExportJson', 'btnImport', 'btnExportCsv', 'btnReset',
       'installRow', 'btnInstall', 'buildCache', 'buildQuota', 'buildPersist', 'buildHint',
-      'toastStack'
+      'toastStack',
+      'spendTrial', 'trialsCard', 'trialsLine', 'trialsList', 'reviewCard', 'reviewLine', 'btnReview',
+      'emailsCard', 'emailsLine', 'emailsList', 'storedCard', 'storedBig', 'storedTotal', 'storedLine', 'storedList',
+      'setDensity', 'pwHint', 'backupHint',
+      'reviewModal', 'reviewProgress', 'reviewItem',
+      'btnReviewClose', 'btnReviewSkip', 'btnReviewArchive', 'btnReviewEdit', 'btnReviewOk',
+      'reviewKinds', 'emergencyBody', 'btnPrint'
     ];
     // Todas las listas comparten estructura: sus ids salen del catálogo.
     U.KINDS.forEach(function (k) {
@@ -130,6 +136,96 @@ VD.ui = (function () {
     U.KINDS.forEach(function (k) {
       els.importKind.appendChild(el('option', { value: k.id, text: k.name }));
     });
+
+    initSwipe();
+  }
+
+  /* ── Deslizar las filas (móvil) ───────────────────────────
+     Hacia la derecha, la acción rápida de la fila (✓ migrada, copia
+     hecha hoy, usado hoy); hacia la izquierda, archivar. Solo con el
+     dedo: con ratón no hace nada. Detrás de la fila se ve qué va a
+     pasar y se "arma" al pasar SWIPE_MIN píxeles; al soltar, app.js
+     recibe el evento 'vd:swipe'. ──────────────────────────── */
+
+  const SWIPE_MIN = 80;
+  let swipe = null;
+  let swallowClickUntil = 0;
+
+  function resetSwipe(s) {
+    s.row.classList.remove('item-row--swiping');
+    s.row.style.transform = '';
+    s.li.classList.remove('swipe--armed');
+    s.li.removeAttribute('data-swipe');
+    s.li.removeAttribute('data-swipe-label');
+  }
+
+  function initSwipe() {
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' || !e.isPrimary) return;
+      const row = e.target.closest('.item-row[data-swipe-id]');
+      if (!row || !row.parentNode) return;
+      swipe = { row: row, li: row.parentNode, x: e.clientX, y: e.clientY, pid: e.pointerId, dx: 0, axis: null };
+    });
+
+    document.addEventListener('pointermove', function (e) {
+      if (!swipe || e.pointerId !== swipe.pid) return;
+      const dx = e.clientX - swipe.x;
+      const dy = e.clientY - swipe.y;
+      if (!swipe.axis) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        // En vertical es desplazar la página: se suelta y no se toca nada.
+        swipe.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y';
+        if (swipe.axis === 'y') { swipe = null; return; }
+        try { swipe.row.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también va */ }
+        swipe.row.classList.add('item-row--swiping');
+      }
+      const side = dx > 0 ? 'right' : 'left';
+      const label = swipe.row.getAttribute('data-swipe-' + side) || '';
+      // Hacia un lado sin acción, se mueve poco: se nota que no hay nada.
+      swipe.dx = label ? dx : dx / 5;
+      swipe.side = side;
+      swipe.armed = !!label && Math.abs(dx) >= SWIPE_MIN;
+      swipe.row.style.transform = 'translateX(' + Math.round(swipe.dx) + 'px)';
+      swipe.li.setAttribute('data-swipe', side);
+      swipe.li.setAttribute('data-swipe-label', label);
+      swipe.li.classList.toggle('swipe--armed', swipe.armed);
+    });
+
+    const end = function (e) {
+      if (!swipe || e.pointerId !== swipe.pid) return;
+      const s = swipe;
+      swipe = null;
+      if (!s.axis) return;
+      resetSwipe(s);
+      // El navegador puede mandar un clic al soltar: no debe abrir la fila.
+      swallowClickUntil = Date.now() + 400;
+      if (e.type === 'pointerup' && s.armed) {
+        document.dispatchEvent(new CustomEvent('vd:swipe', {
+          detail: { kind: s.row.dataset.swipeKind, id: s.row.dataset.swipeId, side: s.side }
+        }));
+      }
+    };
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+
+    window.addEventListener('click', function (e) {
+      if (Date.now() > swallowClickUntil) return;
+      swallowClickUntil = 0;
+      e.stopPropagation();
+      e.preventDefault();
+    }, true);
+  }
+
+  /** Lo que hace deslizar a la derecha en una fila, o '' si nada. */
+  function swipeRight(kindId, it) {
+    if (it.archived) return '';
+    if (kindId === 'subs') return it.active ? '⏸ Pausar' : '▶ Reactivar';
+    if (MIGRATIONS[kindId] && it.migration !== 'no') {
+      return it.migration === 'lista' ? '↩ Pendiente' : '✓ ' + MIGRATIONS[kindId].badges.lista;
+    }
+    if (kindId === 'copies') return it.method === 'auto' ? '✓ Comprobada hoy' : '✓ Hecha hoy';
+    if (kindId === 'devices' && it.status !== 'vendido' && it.status !== 'roto') return '✋ Usado hoy';
+    return '';
   }
 
   function getMissingIds() { return missingIds.slice(); }
@@ -142,7 +238,7 @@ VD.ui = (function () {
     currentView = name;
     // El + flotante: en una sección añade ahí; en el Resumen pregunta dónde;
     // en Ajustes no hay nada que añadir.
-    els.fab.hidden = name === 'settings';
+    els.fab.hidden = name === 'settings' || name === 'emergency';
     toggleFabMenu(false);
     window.scrollTo(0, 0);
     return name;
@@ -159,9 +255,10 @@ VD.ui = (function () {
    * que manda sobre las hojas de estilo: así sirve igual en claro y oscuro
    * sin repetir cada color en el CSS.
    */
-  function applyTheme(theme, accentId) {
+  function applyTheme(theme, accentId, density) {
     const root = document.documentElement;
     root.dataset.theme = theme;
+    root.dataset.density = density === 'compact' ? 'compact' : 'comfy';
     if (els.themeMeta) els.themeMeta.setAttribute('content', THEME_COLOR[theme] || THEME_COLOR.dark);
 
     const accent = U.byId(U.ACCENTS, accentId) || U.ACCENTS[0];
@@ -294,6 +391,75 @@ VD.ui = (function () {
     ]);
   }
 
+  /** "Quedan 5 días" / "Acaba mañana" / "Acaba hoy" */
+  function trialLeft(days) {
+    return days === 0 ? 'Acaba hoy' : days === 1 ? 'Acaba mañana' : 'Quedan ' + days + ' días';
+  }
+
+  /** Lo que costará al acabar: "luego 9,99 € / mes", o '' sin precio. */
+  function trialThen(sub) {
+    const mine = C.myAmount(sub);
+    if (!mine) return '';
+    const p = U.periodById(sub.period) || U.PERIODS[0];
+    return 'luego ' + U.money(mine) + ' / ' + p.short;
+  }
+
+  /** Botón 📅: descarga el aviso para el calendario (app.js). */
+  function calButton(sub) {
+    return el('button', {
+      type: 'button', class: 'cal-btn', 'data-trial-cal': sub.id,
+      title: 'Aviso en el calendario el día antes',
+      'aria-label': 'Añadir al calendario el fin de la prueba de ' + sub.name, text: '📅'
+    });
+  }
+
+  /** Botón «Baja»: abre la página para cancelarla, si la apuntaste. */
+  function cancelLink(sub, cls) {
+    const href = U.safeUrl(sub.cancelUrl);
+    return href ? el('a', {
+      class: cls || 'cal-btn cancel-btn', href: href, target: '_blank', rel: 'noopener noreferrer',
+      title: 'Darse de baja: abre ' + U.shortUrl(sub.cancelUrl),
+      'aria-label': 'Darse de baja de ' + sub.name + ' (abre su web)'
+    }, [el('span', { 'aria-hidden': 'true', text: '✕' }), el('span', { class: 'cancel-btn__text', text: 'Baja' })]) : null;
+  }
+
+  /** Fila de la tarjeta Pruebas gratis: la fila de siempre, «Baja» y el 📅 al lado. */
+  function trialRow(x, today) {
+    const s = x.item;
+    const ended = x.days < 0;
+    const meta = ended
+      ? 'Acabó ' + relative(today, s.trialEnd) + ' · ya cobra' + (trialThen(s) ? ' ' + trialThen(s).slice(6) : '') + ' · ¿te diste de baja?'
+      : [trialLeft(x.days), trialThen(s)].filter(Boolean).join(' · ');
+    const tone = ended || x.days <= 2 ? 'danger' : x.days <= 7 ? 'warn' : '';
+    return el('li', { class: 'event-row' }, [
+      rowButton('subs', s, s.trialEnd, meta, tone),
+      cancelLink(s),
+      ended ? null : calButton(s)
+    ]);
+  }
+
+  /** Fila de la tarjeta Tus correos: tocarla busca el email en todo. */
+  function emailRow(m) {
+    const meta = [m.deps.length + (m.deps.length === 1 ? ' cosa depende de él' : ' cosas dependen de él')];
+    if (m.important) meta.push(m.important + (m.important === 1 ? ' importante' : ' importantes'));
+    let tone = '';
+    if (!m.self) {
+      meta.push('apunta la cuenta del correo');
+    } else if (m.self.twofa === 'no') {
+      meta.push('⚠️ el correo no tiene verificación en dos pasos');
+      tone = 'danger';
+    } else {
+      meta.push('verificación: ' + lowerFirst(U.optionName(U.TWOFA, m.self.twofa)));
+    }
+    return el('button', { type: 'button', class: 'event' + (tone ? ' event--' + tone : ''), 'data-email': m.email }, [
+      logoEl(m.self || { name: m.email.split('@')[1], url: m.email.split('@')[1] }, 'sm'),
+      el('span', { class: 'event__body' }, [
+        el('span', { class: 'event__name', text: m.email }),
+        el('span', { class: 'event__meta', text: meta.join(' · ') })
+      ])
+    ]);
+  }
+
   /* ── Resumen ──────────────────────────────────────────────── */
 
   function renderHome(today) {
@@ -312,6 +478,82 @@ VD.ui = (function () {
     if (t.websYear) sub.push(U.money(t.subsMonth) + ' suscripciones + ' + U.money(t.websYear / 12) + ' dominios');
     if (t.sharedSubs) sub.push('solo tu parte de las compartidas');
     els.spendYear.textContent = sub.join(' · ');
+    // Las pruebas gratis no suman mientras duran: se enseña aparte lo que
+    // costarían si te quedas, para que no pillen por sorpresa.
+    els.spendTrial.hidden = !t.trialSubs;
+    els.spendTrial.textContent = t.trialSubs
+      ? '🎁 ' + t.trialSubs + ' en prueba gratis, sin contar' +
+        (t.trialMonth ? ': + ' + U.money(t.trialMonth) + ' al mes si te ' + (t.trialSubs === 1 ? 'quedas con ella' : 'quedas con todas') : '')
+      : '';
+
+    // Pruebas gratis: cuánto queda de cada una y el aviso al calendario.
+    const tr = C.trials(state, today);
+    els.trialsCard.hidden = !tr.running.length && !tr.ended.length;
+    els.trialsList.textContent = '';
+    if (!els.trialsCard.hidden) {
+      const parts = [];
+      if (tr.running.length) {
+        parts.push(tr.running.length + (tr.running.length === 1 ? ' prueba en curso' : ' pruebas en curso') +
+                   (tr.month ? ' · si te quedas, + ' + U.money(tr.month) + ' al mes' : ''));
+      }
+      if (tr.ended.length) parts.push('⚠️ ' + tr.ended.length + (tr.ended.length === 1 ? ' acabó y ya cobra' : ' acabaron y ya cobran'));
+      els.trialsLine.textContent = parts.join(' · ') + '. Pulsa 📅 para que tu calendario te avise el día antes.';
+      tr.running.forEach(function (x) { els.trialsList.appendChild(trialRow(x, today)); });
+      tr.ended.forEach(function (x) { els.trialsList.appendChild(trialRow(x, today)); });
+    }
+
+    // Revisión trimestral
+    const rq = C.reviewQueue(state, today);
+    els.reviewCard.hidden = !rq.length;
+    els.reviewKinds.textContent = '';
+    if (rq.length) {
+      els.reviewLine.textContent = (rq.length === 1 ? '1 cosa lleva' : rq.length + ' cosas llevan') +
+        ' más de 3 meses sin revisarse. Un repaso rápido, una a una: ¿sigue igual, la cambias o la archivas?';
+      // Por sección, para hacerla a ratos: "💳 Suscripciones 3".
+      const perKind = Object.create(null);
+      rq.forEach(function (x) { perKind[x.kind] = (perKind[x.kind] || 0) + 1; });
+      const kinds = U.KINDS.filter(function (k) { return perKind[k.id]; });
+      if (kinds.length > 1) {
+        kinds.forEach(function (k) {
+          els.reviewKinds.appendChild(el('button', {
+            type: 'button', class: 'tag tag--filter', 'data-review-kind': k.id,
+            'aria-label': 'Revisar solo ' + k.name.toLowerCase() + ' (' + perKind[k.id] + ')',
+            text: k.icon + ' ' + k.name + ' ' + perKind[k.id]
+          }));
+        });
+      }
+    }
+    els.reviewKinds.hidden = !els.reviewKinds.firstChild;
+
+    // Tus correos: qué arrastra perder cada uno
+    const mails = C.emails(state);
+    els.emailsCard.hidden = !mails.length;
+    els.emailsList.textContent = '';
+    if (mails.length) {
+      els.emailsLine.textContent = 'Si pierdes un correo, pierdes la forma de recuperar todo lo que cuelga de él. ' +
+        'Toca uno para verlo todo.';
+      mails.forEach(function (m) { els.emailsList.appendChild(el('li', null, [emailRow(m)])); });
+    }
+
+    // Dispositivos parados: lo que vale lo que está en un cajón
+    const st = C.stored(state, today);
+    els.storedCard.hidden = !st.items.length;
+    els.storedList.textContent = '';
+    if (st.items.length) {
+      els.storedBig.hidden = !st.total;
+      els.storedTotal.textContent = U.money(st.total);
+      const line = [st.items.length + (st.items.length === 1 ? ' dispositivo guardado o sin usar' : ' dispositivos guardados o sin usar')];
+      if (st.noValue) line.push(st.noValue + ' sin valor estimado' + (st.total ? '' : ': apúntalo para saber cuánto tienes parado'));
+      if (st.all > st.total) line.push('todos tus equipos: ' + U.money(st.all));
+      els.storedLine.textContent = line.join(' · ') + '.';
+      st.items.forEach(function (d) {
+        const ds = C.deviceStatus(d, today);
+        const meta = [d.value ? U.money(d.value) : 'Sin valor',
+                      d.status === 'guardado' ? 'Guardado' : 'Sin usar ' + (d.lastUsed ? relative(today, d.lastUsed) : '')];
+        if (d.location) meta.push('📍 ' + d.location);
+        els.storedList.appendChild(el('li', null, [rowButton('devices', d, null, meta.join(' · '), ds.idle ? 'warn' : '')]));
+      });
+    }
 
     els.spendCats.textContent = '';
     const top = t.categories.length ? t.categories[0].month : 0;
@@ -350,7 +592,7 @@ VD.ui = (function () {
         (sec.important.length ? '. Empieza por las importantes:' : '.');
       sec.important.forEach(function (a) {
         els.securityList.appendChild(el('li', null, [
-          rowButton('accounts', a, null, a.user || 'Sin 2FA', 'danger')
+          rowButton('accounts', a, null, a.user || 'Sin verificación', 'danger')
         ]));
       });
     }
@@ -447,7 +689,10 @@ VD.ui = (function () {
     if (!live.length) return all.length ? 'Todo archivado' : 'Vacío';
     const parts = countLine(kind, live).split(' · ');
     parts[0] = String(live.length);
-    return parts.slice(0, 2).join(' · ');
+    // Las pruebas gratis se ven también desde el menú.
+    const keep = parts.slice(0, 2);
+    if (parts[2] && parts[2].indexOf('🎁') === 0) keep.push(parts[2]);
+    return keep.join(' · ');
   }
 
   /* ── Buscador global ──────────────────────────────────────
@@ -562,13 +807,25 @@ VD.ui = (function () {
 
   /** Lo que enseña la tarjeta de cada elemento, según su tipo. */
   function describe(kindId, it, today) {
-    const d = { meta: [], value: '', badge: null, dim: false, star: false };
+    const d = { meta: [], value: '', badge: null, dim: false, star: false, trial: false };
 
     if (kindId === 'subs') {
-      const p = U.periodById(it.period);
+      const p = U.periodById(it.period) || U.PERIODS[0];
       const mine = C.myAmount(it);
+      const left = C.trialDays(it, today);
       // Compartida: lo grande es lo que pagas tú; el precio entero, al lado.
       if (mine !== null) d.value = U.money(mine) + ' / ' + p.short;
+      if (left !== null) {
+        // En prueba: lo grande es "Gratis", y la insignia cuenta los días.
+        // Es lo que más se olvida: tiene que saltar a la vista.
+        d.trial = true;
+        d.value = 'Gratis';
+        // Corta, para que quepa con el nombre: "🎁 4 días", "🎁 Mañana", "🎁 Hoy".
+        d.badge = { text: '🎁 ' + (left === 0 ? 'Hoy' : left === 1 ? 'Mañana' : left + ' días'),
+                    tone: left <= 7 ? 'danger' : 'warn' };
+        const then = trialThen(it);
+        d.meta.push(then ? then.charAt(0).toUpperCase() + then.slice(1) : 'Prueba hasta el ' + U.formatDate(it.trialEnd));
+      }
       if (it.myPrice === 0) {
         d.meta.push('Te la pagan' + (it.price ? ' (' + U.money(it.price) + ')' : ''));
       } else if (it.myPrice !== null && it.price !== null && it.myPrice !== it.price) {
@@ -577,14 +834,13 @@ VD.ui = (function () {
       if (it.sharedWith) d.meta.push('Con ' + it.sharedWith);
       if (!it.active) {
         d.dim = true;
-        d.badge = { text: 'Inactiva', tone: 'muted' };
+        d.badge = { text: 'Pausada', tone: 'muted' };
       } else {
-        if (it.trialEnd && it.trialEnd >= today) {
-          d.badge = { text: 'Prueba hasta ' + U.formatDate(it.trialEnd), tone: 'warn' };
-        }
         const next = C.nextCharge(it, today);
-        if (next) d.meta.push('Próximo cobro ' + U.formatDate(next));
-        if (mine && p.id !== 'mensual') d.meta.push('≈ ' + U.money(C.monthly(it)) + ' al mes');
+        // En prueba, el primer cobro de verdad es al acabar (o después).
+        const first = left !== null && (!next || next < it.trialEnd) ? it.trialEnd : next;
+        if (first) d.meta.push((left !== null ? 'Primer cobro ' : 'Próximo cobro ') + U.formatDate(first));
+        if (mine && p.id !== 'mensual' && left === null) d.meta.push('≈ ' + U.money(C.monthly(it)) + ' al mes');
       }
       if (it.account) d.meta.push(it.account);
 
@@ -596,7 +852,7 @@ VD.ui = (function () {
       if (it.status === 'borrada') d.badge = { text: 'Borrada', tone: 'muted' };
       else if (it.status === 'borrar') d.badge = { text: 'Para borrar', tone: 'warn' };
       else d.badge = it.twofa === 'no'
-        ? { text: 'Sin 2FA', tone: it.important ? 'danger' : 'warn' }
+        ? { text: 'Sin verificación', tone: it.important ? 'danger' : 'warn' }
         : { text: U.optionName(U.TWOFA, it.twofa), tone: 'ok' };
 
     } else if (kindId === 'apps' || kindId === 'programs') {
@@ -611,9 +867,12 @@ VD.ui = (function () {
     } else if (kindId === 'devices') {
       const st = C.deviceStatus(it, today);
       if (it.model) d.meta.push(it.model);
+      if (it.location && it.status !== 'vendido') d.meta.push('📍 ' + it.location);
       // Uso y carga primero: es lo que cambia y lo que se mira.
       if (it.lastUsed) d.meta.push('Usado ' + relative(today, it.lastUsed));
       if (it.lastCharged) d.meta.push('Cargado ' + relative(today, it.lastCharged));
+      if (it.accessories) d.meta.push('Con ' + lowerFirst(it.accessories));
+      if (it.value && it.status !== 'vendido') d.value = '≈ ' + U.money(it.value);
       if (it.warrantyUntil && it.warrantyUntil >= today) d.meta.push('Garantía hasta ' + U.formatDate(it.warrantyUntil));
       if (it.purchaseDate) d.meta.push('Comprado ' + U.formatDate(it.purchaseDate));
       d.dim = it.status === 'vendido';
@@ -680,7 +939,7 @@ VD.ui = (function () {
     })) : null;
 
     const main = el('button', {
-      type: 'button', class: 'item' + (d.dim || it.archived ? ' item--dim' : ''),
+      type: 'button', class: 'item' + (d.dim || it.archived ? ' item--dim' : '') + (d.trial ? ' item--trial' : ''),
       'data-kind': kind.id, 'data-id': it.id
     }, [
       logoEl(it),
@@ -730,11 +989,28 @@ VD.ui = (function () {
 
     // El enlace va fuera del botón: un <a> dentro de un <button> no es válido.
     const href = U.safeUrl(it.url);
-    return el('div', { class: 'item-row' }, [
+    return el('div', {
+      class: 'item-row' + (d.trial ? ' item-row--trial' : ''),
+      'data-swipe-kind': kind.id, 'data-swipe-id': it.id,
+      'data-swipe-right': swipeRight(kind.id, it) || null,
+      'data-swipe-left': it.archived ? '↩ Desarchivar' : '🗄️ Archivar'
+    }, [
       main,
       check,
       copyDone,
       deviceDone,
+      // Prueba gratis: «Baja» (si apuntaste dónde) y «Aviso» al calendario,
+      // uno encima del otro para no comerse el nombre en el móvil.
+      d.trial && !it.archived ? el('span', { class: 'item__pair' }, [
+        U.safeUrl(it.cancelUrl) ? el('a', {
+          class: 'item__mini item__mini--danger', href: U.safeUrl(it.cancelUrl), target: '_blank', rel: 'noopener noreferrer',
+          title: 'Darse de baja: abre ' + U.shortUrl(it.cancelUrl), 'aria-label': 'Darse de baja de ' + it.name + ' (abre su web)'
+        }, [el('span', { 'aria-hidden': 'true', text: '✕' }), el('span', { text: 'Baja' })]) : null,
+        el('button', { type: 'button', class: 'item__mini', 'data-trial-cal': it.id,
+                       title: 'Aviso en el calendario el día antes',
+                       'aria-label': 'Añadir al calendario el fin de la prueba de ' + it.name }, [
+          el('span', { 'aria-hidden': 'true', text: '📅' }), el('span', { text: 'Aviso' })])
+      ]) : null,
       href ? el('a', {
         class: 'item__link', href: href, target: '_blank', rel: 'noopener noreferrer',
         title: 'Abrir ' + U.shortUrl(it.url), 'aria-label': 'Abrir la web de ' + it.name, text: '↗'
@@ -751,20 +1027,30 @@ VD.ui = (function () {
     });
   }
 
+  /** Lo que pagas al mes por estas suscripciones; las que están en prueba, aún no. */
+  function subsMonth(list) {
+    const today = U.todayKey();
+    return list.reduce(function (s, x) { return C.inTrial(x, today) ? s : s + C.monthly(x); }, 0);
+  }
+
   function countLine(kind, all) {
     const n = all.length;
     if (!n) return 'Nada apuntado todavía';
     const head = n + ' ' + (n === 1 ? kind.one : kind.name.toLowerCase());
 
     if (kind.id === 'subs') {
-      const m = all.reduce(function (s, x) { return s + C.monthly(x); }, 0);
-      return head + ' · ' + U.money(m) + ' al mes';
+      const today = U.todayKey();
+      const trials = all.filter(function (x) { return C.inTrial(x, today); }).length;
+      const m = subsMonth(all);
+      // Si todo está en prueba, "0,00 € al mes" no dice nada: va la prueba.
+      return [head, m || !trials ? U.money(m) + ' al mes' : '', trials ? '🎁 ' + trials + ' en prueba' : '']
+        .filter(Boolean).join(' · ');
     }
     if (kind.id === 'accounts') {
       const alive = all.filter(function (a) { return a.status !== 'borrada'; });
       const no = alive.filter(function (a) { return a.twofa === 'no'; }).length;
       const toDelete = alive.filter(function (a) { return a.status === 'borrar'; }).length;
-      return head + (no ? ' · ' + no + ' sin 2FA' : ' · todas con 2FA') +
+      return head + (no ? ' · ' + no + ' sin verificación' : ' · todas con verificación') +
              (toDelete ? ' · ' + toDelete + ' para borrar' : '');
     }
     if (MIGRATIONS[kind.id]) {
@@ -851,11 +1137,13 @@ VD.ui = (function () {
       const group = items.filter(function (it) { return it.category === cat.id; });
       if (!group.length) return;
 
-      // Las suscripciones inactivas y los equipos vendidos, al final de su grupo.
+      // Las pruebas gratis, arriba: es lo que hay que vigilar. Las
+      // suscripciones inactivas y los equipos vendidos, al final.
       group.sort(function (a, b) {
-        const da = describe(kindId, a, today).dim;
-        const db = describe(kindId, b, today).dim;
-        return da === db ? byName(a, b) : da ? 1 : -1;
+        const da = describe(kindId, a, today);
+        const db = describe(kindId, b, today);
+        if (da.trial !== db.trial) return da.trial ? -1 : 1;
+        return da.dim === db.dim ? byName(a, b) : da.dim ? 1 : -1;
       });
 
       const head = [
@@ -863,7 +1151,7 @@ VD.ui = (function () {
         el('span', { class: 'group__count', text: String(group.length) })
       ];
       if (kindId === 'subs') {
-        const m = group.reduce(function (s, x) { return s + C.monthly(x); }, 0);
+        const m = subsMonth(group);
         if (m) head.push(el('span', { class: 'group__sum', text: U.money(m) + '/mes' }));
       }
 
@@ -1211,6 +1499,7 @@ VD.ui = (function () {
   /** Lee el formulario. Devuelve { kind, data } o null si hay un error (ya enseñado). */
   function readForm() {
     const kind = U.kindById(formKind);
+    if (!kind) return null;     // enviado con el formulario ya cerrado
     const form = els.itemForm.elements;
     const data = { id: formId };
 
@@ -1270,14 +1559,18 @@ VD.ui = (function () {
   function renderSettings(today) {
     const s = S.getSettings();
     els.setTheme.value = s.theme;
+    els.setDensity.value = s.density;
     els.setBackup.value = String(s.backupDays);
 
     if (!s.lastExport) {
       els.backupStatus.textContent = 'Aún no has exportado ninguna copia.';
+      els.backupHint.textContent = 'Aún no has hecho ninguna';
     } else {
       els.backupStatus.textContent = 'Última copia: ' + U.formatDate(s.lastExport) +
         ' (' + relative(today, s.lastExport) + ').';
+      els.backupHint.textContent = 'Última ' + relative(today, s.lastExport);
     }
+    els.pwHint.textContent = S.isEncrypted() ? '🔒 Activada: datos cifrados' : 'Sin contraseña';
 
     // Compartir a Drive solo tiene sentido en pantallas táctiles: en el
     // ordenador el menú de compartir no ofrece Drive, y se descarga.
@@ -1603,6 +1896,135 @@ VD.ui = (function () {
     });
   }
 
+  /* ── Ficha de emergencia ──────────────────────────────────
+     Lo que necesitas si pierdes el móvil (o lo que necesita quien te
+     ayude), en tablas que se imprimen bien. Sin contraseñas: solo qué
+     tienes, con qué correo y cómo se recupera. Lo archivado no sale. ── */
+
+  function emTable(headers, rows) {
+    return el('table', { class: 'em-table' }, [
+      el('thead', null, [el('tr', null, headers.map(function (h) { return el('th', { scope: 'col', text: h }); }))]),
+      el('tbody', null, rows.map(function (r) {
+        return el('tr', null, r.map(function (c, i) {
+          return el('td', { 'data-label': headers[i], text: c || '—' });
+        }));
+      }))
+    ]);
+  }
+
+  function emSection(title, intro, headers, rows) {
+    if (!rows.length) return null;
+    return el('section', { class: 'em-section' }, [
+      el('h2', { class: 'em-section__title', text: title }),
+      intro ? el('p', { class: 'em-section__intro', text: intro }) : null,
+      emTable(headers, rows)
+    ]);
+  }
+
+  function renderEmergency(today) {
+    const box = els.emergencyBody;
+    const live = C.live(S.getState());
+    const twofa = function (id) { return U.optionName(U.TWOFA, id) || '—'; };
+    box.textContent = '';
+
+    const parts = [];
+
+    parts.push(emSection('✉️ Tus correos',
+      'Lo primero que hay que recuperar: con el correo se recupera casi todo lo demás.',
+      ['Correo', 'Verificación', 'Cómo recuperarlo', 'Dependen de él'],
+      C.emails(S.getState()).map(function (m) {
+        return [m.email, m.self ? twofa(m.self.twofa) : 'Sin apuntar',
+                m.self ? m.self.recovery : '', String(m.deps.length)];
+      })));
+
+    parts.push(emSection('🔑 Cuentas importantes', 'Las que marcaste como «Importante».',
+      ['Servicio', 'Usuario', 'Verificación', 'Cómo recuperarla'],
+      live.accounts.filter(function (a) { return a.important && a.status !== 'borrada'; }).sort(byName)
+        .map(function (a) { return [a.name, a.user, twofa(a.twofa), a.recovery]; })));
+
+    parts.push(emSection('💻 Dispositivos',
+      'El número de serie es lo que piden para denunciar un robo o bloquear un equipo.',
+      ['Dispositivo', 'Modelo', 'Nº de serie', 'Dónde está'],
+      live.devices.filter(function (d) { return d.status !== 'vendido' && d.status !== 'roto'; }).sort(byName)
+        .map(function (d) { return [d.name, d.model, d.serial, d.location]; })));
+
+    parts.push(emSection('💳 Lo que se cobra',
+      'Si te roban la tarjeta o el móvil: qué se paga y con qué, para cambiarlo o darlo de baja.',
+      ['Servicio', 'Importe', 'Se paga con', 'Dónde darla de baja'],
+      live.subs.filter(function (s) { return s.active; }).sort(byName).map(function (s) {
+        const p = U.periodById(s.period) || U.PERIODS[0];
+        const mine = C.myAmount(s);
+        const trial = C.inTrial(s, today) ? ' (gratis hasta el ' + U.formatDate(s.trialEnd) + ')' : '';
+        return [s.name, (mine ? U.money(mine) + ' / ' + p.short : '') + trial, s.payment,
+                s.cancelUrl ? U.shortUrl(s.cancelUrl) : ''];
+      })));
+
+    parts.push(emSection('💾 Copias de seguridad', 'Dónde están tus fotos, chats y documentos.',
+      ['Qué', 'Dónde está', 'Última vez'],
+      live.copies.slice().sort(byName).map(function (c) {
+        return [c.name, c.where, c.lastDate ? U.formatDate(c.lastDate) : 'Nunca'];
+      })));
+
+    parts.push(emSection('🎟️ Licencias', 'Para reinstalar: dónde encontrar cada clave.',
+      ['Programa', 'Dónde está la clave', 'Cuenta'],
+      live.licenses.slice().sort(byName).map(function (l) { return [l.name, l.keyWhere, l.account]; })));
+
+    const filled = parts.filter(Boolean);
+    box.appendChild(el('div', { class: 'em-head' }, [
+      el('p', { class: 'em-head__title', text: 'Vida digital · ficha de emergencia' }),
+      el('p', { class: 'em-head__date', text: 'Hecha el ' +
+        new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }).format(U.fromKey(today)) +
+        '. Si cambias algo importante, vuelve a imprimirla.' })
+    ]));
+    if (!filled.length) {
+      box.appendChild(el('p', { class: 'list__none',
+        text: 'Aún no hay nada que poner: apunta tus cuentas (marca las importantes), correos y dispositivos.' }));
+    }
+    filled.forEach(function (s) { box.appendChild(s); });
+    box.appendChild(el('p', { class: 'em-foot',
+      text: '🔒 No contiene contraseñas, pero sí qué cuentas tienes y cómo se recuperan: guárdala como un documento importante, no a la vista.' }));
+  }
+
+  /* ── Revisión trimestral ──────────────────────────────────
+     app.js lleva la cola y decide; aquí solo se pinta el elemento que
+     toca y se abre o cierra el diálogo. ───────────────────── */
+
+  function openReview() {
+    if (els.reviewModal.open) return;
+    if (typeof els.reviewModal.showModal === 'function') els.reviewModal.showModal();
+    else els.reviewModal.setAttribute('open', '');
+  }
+
+  function closeReview() {
+    if (!els.reviewModal.open) return;
+    if (typeof els.reviewModal.close === 'function') els.reviewModal.close();
+    else els.reviewModal.removeAttribute('open');
+  }
+
+  function renderReviewItem(kindId, it, pos, total, today) {
+    const kind = U.kindById(kindId);
+    const d = describe(kindId, it, today);
+    const last = C.lastTouch(it);
+    els.reviewProgress.textContent = pos + ' de ' + total + ' · ' + kind.icon + ' ' + kind.name;
+    els.reviewItem.textContent = '';
+    els.reviewItem.appendChild(el('div', { class: 'review__head' }, [
+      logoEl(it),
+      el('span', { class: 'review__name', text: it.name }),
+      d.badge ? el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }) : null
+    ]));
+    if (d.value) d.meta.unshift(d.value);
+    if (d.meta.length) els.reviewItem.appendChild(el('p', { class: 'review__meta', text: d.meta.join(' · ') }));
+    if (it.notes) els.reviewItem.appendChild(el('p', { class: 'review__notes', text: it.notes }));
+    // ¿Ya no la quieres? La página de baja, a mano.
+    if (kindId === 'subs' && it.active && U.safeUrl(it.cancelUrl)) {
+      els.reviewItem.appendChild(el('a', { class: 'link-btn review__cancel', href: U.safeUrl(it.cancelUrl),
+        target: '_blank', rel: 'noopener noreferrer', text: 'Darse de baja ↗' }));
+    }
+    els.reviewItem.appendChild(el('p', { class: 'review__when',
+      text: 'Sin tocar desde el ' + U.formatDate(last) + ' (' + relative(today, last) + ')' }));
+    els.btnReviewOk.focus();
+  }
+
   /* ── Toasts ───────────────────────────────────────────────── */
 
   /** toast('Hecho', { type:'success', icon:'✓', action:{label, onClick}, duration }) */
@@ -1649,6 +2071,8 @@ VD.ui = (function () {
     focusAfterRender: focusAfterRender,
     showLock: showLock, hideLock: hideLock, lockMessage: lockMessage, lockBusy: lockBusy,
     openImport: openImport, closeImport: closeImport, importResult: importResult,
+    openReview: openReview, closeReview: closeReview, renderReviewItem: renderReviewItem,
+    renderEmergency: renderEmergency,
     toast: toast
   };
 })();

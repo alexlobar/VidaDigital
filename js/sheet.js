@@ -230,7 +230,11 @@ VD.sheet = (function () {
     switch (f.type) {
       case 'select': {
         const v = norm(s);
-        const o = f.options.filter(function (x) { return norm(x.name) === v || norm(x.id) === v; })[0] ||
+        // `alt`: nombres antiguos de la opción, para que un CSV de antes siga entrando.
+        const o = f.options.filter(function (x) {
+          return norm(x.name) === v || norm(x.id) === v ||
+                 (x.alt || []).some(function (a) { return norm(a) === v; });
+        })[0] ||
                   f.options.filter(function (x) { return norm(x.name).indexOf(v) === 0; })[0];
         return o ? { value: o.id } : { bad: true };
       }

@@ -2,10 +2,11 @@
 
 Tus suscripciones, cuentas, apps, dispositivos, licencias, copias de seguridad y webs en un solo sitio, enlazados entre sí, con el gasto total, lo que vence en los próximos 30 días, qué cuentas no tienen verificación en dos pasos, qué copias tocan y cómo va el cambio de móvil. HTML, CSS y JavaScript vanilla: sin dependencias, sin build, offline, con los datos en `localStorage`.
 
-**Versión documentada: 2.7.0** (16-11-2026) · esquema de datos **1**.
+**Versión documentada: 2.8.0** (16-11-2026) · esquema de datos **1**.
 
 | Versión | Cambios |
 |---|---|
+| 2.8.0 | **Ajustes con la receta `Ajustes-plegados.md`**: cada apartado con icono de color, título y una línea que resume lo elegido («Tema claro · Turquesa · listas cómodas», «Última hace 3 días · aviso cada 2 semanas»…). **Chincheta 📌**: fija el apartado arriba y siempre abierto (varios, en el orden en que los fijes); se guarda en los ajustes y va en la copia. Al cambiar un ajuste, el apartado en el que estás no se cierra. *Copias de rescate*, cuando las hay, van arriba y sin plegar |
 | 2.7.0 | **Darse de baja en un toque**: campo *Dónde darla de baja* en suscripciones, con botón *Baja* en las pruebas gratis (tarjeta y fila) y en la revisión. **Deslizar a la derecha una suscripción** la pausa o la reactiva (insignia *Pausada*). **Ficha de emergencia** imprimible (correos, cuentas importantes y cómo recuperarlas, números de serie, lo que se cobra y con qué, copias y licencias; sin contraseñas). **Revisión trimestral por sección**. Todo en castellano: «2FA» pasa a «verificación en dos pasos» (*Sin verificación*, *Llave de acceso (passkey)*); los CSV antiguos se siguen entendiendo |
 | 2.6.0 | **Pruebas gratis visibles**: no suman al gasto mientras duran («+ X €/mes si te quedas»), tarjeta propia con los días que quedan, filas resaltadas («Gratis», «🎁 Quedan N días») arriba de su grupo, y botón 📅 que descarga el aviso para el calendario el día antes (o lo crea en Google Calendar). **Revisión trimestral** guiada: uno a uno, lo que lleva más de 3 meses sin tocarse (sigue igual / editar / archivar / saltar). **Tus correos**: qué cuelga de cada email y si el propio correo tiene 2FA. **Dispositivos**: dónde está, accesorios, valor estimado y tarjeta *Dispositivos parados* con lo que suma lo guardado. **Deslizar las filas** en el móvil (derecha: ✓ / Hecha hoy / Usado hoy; izquierda: archivar). **Modo compacto**. Cifra del gasto más pequeña. **Ajustes plegables**. Las tarjetas nuevas entran en el Resumen junto a sus vecinas, no al final |
 | 2.5.0 | **Cuidado de dispositivos**: último uso, última carga y aviso para cargar; botones *Usado* y *Cargado* en cada fila; tarjeta en el Resumen con lo que toca cargar y lo que lleva más de 6 meses sin usarse. Fechas largas en meses («hace 10 meses») |
@@ -93,7 +94,7 @@ Orden de carga = orden de dependencia: `utils → logos → store → calc → s
 
 **Color de acento** (Ajustes → Apariencia). Ocho colores, cada uno ajustado para el tema oscuro y el claro.
 
-**Ajustes.** Cada bloque se pliega y despliega tocando su título, que resume lo que hay dentro (si hay contraseña, cuándo fue la última copia); *Copias de seguridad* sale abierto. Tema, color y modo compacto, Resumen, contraseña, recordatorio de copia, guardar en Drive, descargar e importar copia, exportar CSV, importar desde Excel, botón *Instalar*, línea de versión y espacio (`Version-y-espacio.md`) y borrar todo.
+**Ajustes** (receta `Plantillas\Ajustes-plegados.md`). Cada apartado es una fila con icono, título y una línea que resume lo elegido, calculada en cada pintado con los valores de ahora (tema y color, cuántas secciones y tarjetas ves, si hay contraseña, cuándo fue la última copia, la versión…). Tocarla abre o cierra el apartado. La **📌** lo fija: sube arriba del todo, con borde de color, y se queda siempre abierto; si fijas varios, van en el orden en que los fijaste; tocarla otra vez lo devuelve plegado a su sitio. Los fijados se guardan en `settings.pinnedFolds` (van en la copia). Al guardar un ajuste no se cierra el apartado en el que estás; al volver a entrar en la app todo empieza plegado salvo lo fijado. Tema, color y modo compacto, Resumen, contraseña, recordatorio de copia, guardar en Drive, descargar e importar copia, exportar CSV, importar desde Excel, botón *Instalar*, línea de versión y espacio (`Version-y-espacio.md`) y borrar todo.
 
 Cada elemento lleva el logo de su marca: se busca por el campo *Logo* si lo rellenas, luego por el nombre, la web y cada palabra del nombre o del modelo («Pixel 8» → Google). Si la app no conoce la marca, salen las iniciales sobre un color fijo para ese nombre.
 
@@ -115,9 +116,9 @@ Cada lista se agrupa por categoría en el orden del catálogo, y a partir de 6 e
 
 | Dónde | Qué |
 |---|---|
-| `js/utils.js` | `VERSION = '2.7.0'` y `BUILD_DATE` — la fuente de verdad |
-| `sw.js` | `CACHE = 'vida-digital-v2.7.0'` |
-| `index.html` | `<html data-build="2.7.0">` |
+| `js/utils.js` | `VERSION = '2.8.0'` y `BUILD_DATE` — la fuente de verdad |
+| `sw.js` | `CACHE = 'vida-digital-v2.8.0'` |
+| `index.html` | `<html data-build="2.8.0">` |
 
 Si no coinciden, la app avisa al arrancar de que el navegador ha mezclado versiones.
 
@@ -226,6 +227,7 @@ Todo lo que se carga o se importa pasa por `cleanState()` en `store.js`, que rec
 - **Revisión trimestral** (`calc.reviewQueue`, `REVIEW_DAYS` 91). Cuenta la última vez que se tocó algo: creado, editado o «Sigue igual» (`reviewedAt`, que no cambia `updatedAt`). La cola se calcula al empezar y cada paso salta lo que ya no hace falta (lo editaste o archivaste mientras). Las cuentas borradas y los equipos vendidos no se revisan.
 - **Tus correos** (`calc.emails`) buscan un email en el *Usuario* de las cuentas y en la *Cuenta asociada* de suscripciones, apps, programas y licencias, sin distinguir mayúsculas y aunque lleve texto alrededor. La cuenta «del propio correo» es la de categoría *Correo* o la que se llama como el dominio (Gmail para @gmail.com).
 - **Deslizar** (`ui.initSwipe`) solo con el dedo (`pointerType` no `mouse`), con `touch-action: pan-y` para que el desplazamiento vertical siga siendo del navegador. Hay que pasar 80 px; hacia un lado sin acción la fila apenas se mueve. El clic que el navegador manda al soltar se descarta. Archivar deslizando tiene *Deshacer*, como siempre.
+- **Ajustes plegados sin repintar el HTML.** Los apartados son `<details data-fold>` fijos en `index.html`; `ui.buildFolds()` les pone la cabecera una vez desde `U.SETTINGS_FOLDS` y `renderFolds()` solo cambia textos, la clase `is-pinned` y el orden (mueve los nodos solo si el orden cambia, para no quitar el foco). Por eso lo abierto sigue abierto sin tener que apuntarlo. Un fijado sigue siendo un `<details>` abierto al que se le cancela el clic de la cabecera (la receta usa una `<section>`): así no hay que mover el contenido de sitio. La 📌 está dentro del `<summary>` y su clic hace `preventDefault()` para no plegar a la vez.
 - **Nombres antiguos de las opciones** (`alt` en los catálogos de `utils.js`, p. ej. «Sin 2FA» → «Sin verificación»). Los datos guardan el id, así que cambiar el nombre visible no toca nada; `alt` es solo para que un CSV exportado antes siga importándose bien.
 - **La ficha de emergencia se imprime con `window.print()`** y una hoja `@media print` que quita cabecera, botones y avisos y pasa a blanco y negro. No se genera ningún archivo: el PDF lo hace el diálogo de imprimir del sistema, así que nada sale de la app.
 - **CSV sin fórmulas.** Una celda que empieza por `= + - @` sale con un apóstrofo delante, para que Excel no la ejecute; al importar se quita.

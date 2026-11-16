@@ -15,7 +15,7 @@ VD.utils = (function () {
      Aparece en otros dos sitios: CACHE en sw.js (un service worker no
      puede leer este archivo) y data-build en index.html. Si se
      desincronizan, la app lo avisa al arrancar. ──────────────── */
-  const VERSION = '2.7.0';
+  const VERSION = '2.8.0';
   const BUILD_DATE = '2026-11-16';
   /* Igual que PREFIX en sw.js. Único en alexlobar.github.io: no puede ser
      el comienzo del prefijo de otra app (ver Service-worker-cache.md). */
@@ -55,6 +55,21 @@ VD.utils = (function () {
     { id: 'care',      name: 'Cuidado de dispositivos' },
     { id: 'stored',    name: 'Dispositivos parados' },
     { id: 'cleanup',   name: 'Cuentas para borrar' }
+  ];
+
+  /* ── Apartados de Ajustes ─────────────────────────────────
+     Cada uno es un <details data-fold="id"> en index.html; ui.js le pone
+     la cabecera: icono sobre su color (tone), título y una línea con lo
+     elegido (si sale vacía, `hint`). Con 📌 se fija arriba y abierto; los
+     fijados se guardan en settings.pinnedFolds. ──────────────── */
+  const SETTINGS_FOLDS = [
+    { id: 'apariencia',  name: 'Apariencia',          icon: '🎨', tone: 'accent', hint: 'Tema, color y tamaño de las listas' },
+    { id: 'resumen',     name: 'Resumen',             icon: '🧩', tone: 'ok',     hint: 'Qué tarjetas y secciones ves, y en qué orden' },
+    { id: 'contrasena',  name: 'Contraseña',          icon: '🔒', tone: 'warn',   hint: 'Cifrar tus datos y tus copias' },
+    { id: 'emergencia',  name: 'Ficha de emergencia', icon: '🆘', tone: 'danger', hint: 'Lo necesario para recuperarlo todo, en papel' },
+    { id: 'copias',      name: 'Copias de seguridad', icon: '💾', tone: 'accent', hint: 'Guardar, descargar e importar tus datos' },
+    { id: 'instalacion', name: 'Esta instalación',    icon: '📱', tone: 'muted',  hint: 'Versión e instalar la app' },
+    { id: 'borrar',      name: 'Borrar',              icon: '🗑️', tone: 'danger', hint: 'Empezar de cero en este navegador' }
   ];
 
   /* ── Catálogos ────────────────────────────────────────────
@@ -658,7 +673,7 @@ VD.utils = (function () {
 
   return {
     version: VERSION, buildDate: buildDate, CACHE_PREFIX: CACHE_PREFIX,
-    ACCENTS: ACCENTS, HOME_CARDS: HOME_CARDS,
+    ACCENTS: ACCENTS, HOME_CARDS: HOME_CARDS, SETTINGS_FOLDS: SETTINGS_FOLDS,
     KINDS: KINDS, kindById: kindById,
     PERIODS: PERIODS, periodById: periodById,
     TWOFA: TWOFA, DEVICE_STATUS: DEVICE_STATUS, ACCOUNT_STATUS: ACCOUNT_STATUS, LOGIN_METHODS: LOGIN_METHODS, MIGRATION: MIGRATION,

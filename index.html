@@ -2,7 +2,7 @@
 <!-- data-build tiene que coincidir con VERSION en js/utils.js y con CACHE en
      sw.js. Si el navegador sirve un index.html de una versión y unos .js de
      otra, la app lo detecta y avisa en vez de quedarse sin responder. -->
-<html lang="es" data-theme="dark" data-build="2.7.0">
+<html lang="es" data-theme="dark" data-build="2.8.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -354,11 +354,24 @@
           <h1 class="view__title view__heading" id="settingsTitle">Ajustes</h1>
         </div>
 
-        <!-- Cada bloque se pliega: en el móvil, Ajustes cabe en una
-             pantalla y se abre solo lo que se busca. -->
-        <details class="card settings">
-          <summary class="settings__summary"><h2 class="card__title">Apariencia</h2>
-            <span class="settings__hint">Tema, color y tamaño de las listas</span></summary>
+        <!-- Solo si hay algo: el sobre cifrado de "He olvidado la
+             contraseña" o unos datos que llegaron dañados. Va arriba y sin
+             plegar: es lo que no se debe pasar por alto. -->
+        <div class="card settings" id="rescueCard" hidden>
+          <h2 class="card__title">Copias de rescate</h2>
+          <p class="settings__note">Datos que la app no pudo abrir y guardó aparte para que no se pierdan.
+            Descárgalos antes de borrarlos: lo cifrado se abre con <em>Importar copia</em> y la contraseña de entonces.</p>
+          <ul class="layout" id="rescueList"></ul>
+        </div>
+
+        <!-- Apartados plegables (receta Ajustes-plegados.md). La cabecera de
+             cada uno (icono, título, resumen de lo elegido y 📌) la monta
+             ui.js desde VD.utils.SETTINGS_FOLDS: aquí solo va el contenido.
+             Los fijados con 📌 suben arriba, siempre abiertos; ui.js los
+             reordena dentro de settingsFolds. -->
+        <div id="settingsFolds">
+        <details class="card settings fold" data-fold="apariencia">
+          <summary class="settings__summary"></summary>
           <label class="row">
             <span>Tema</span>
             <select id="setTheme">
@@ -380,9 +393,8 @@
           </div>
         </details>
 
-        <details class="card settings">
-          <summary class="settings__summary"><h2 class="card__title">Resumen</h2>
-            <span class="settings__hint">Qué tarjetas y secciones ves, y en qué orden</span></summary>
+        <details class="card settings fold" data-fold="resumen">
+          <summary class="settings__summary"></summary>
           <p class="settings__note">Ordena con ↑ ↓ y desmarca lo que no quieras ver. Una sección oculta
             sigue existiendo: se encuentra con el buscador. Las tarjetas que dependen de tus datos
             (pruebas gratis, copias…) solo salen cuando tienen algo que enseñar.</p>
@@ -392,9 +404,8 @@
           <ul class="layout" id="layoutCards"></ul>
         </details>
 
-        <details class="card settings">
-          <summary class="settings__summary"><h2 class="card__title">Contraseña</h2>
-            <span class="settings__hint" id="pwHint">—</span></summary>
+        <details class="card settings fold" data-fold="contrasena">
+          <summary class="settings__summary"></summary>
           <p class="settings__note" id="pwStatus">—</p>
           <div class="btn-row">
             <button type="button" class="btn btn--primary" id="btnPwSet">Poner contraseña</button>
@@ -403,9 +414,8 @@
           </div>
         </details>
 
-        <details class="card settings">
-          <summary class="settings__summary"><h2 class="card__title">Ficha de emergencia</h2>
-            <span class="settings__hint">Lo necesario para recuperarlo todo, en papel</span></summary>
+        <details class="card settings fold" data-fold="emergencia">
+          <summary class="settings__summary"></summary>
           <p class="settings__note">Una página con tus correos, las cuentas importantes y cómo recuperarlas,
             los números de serie de tus equipos, lo que se cobra y con qué, y dónde están tus copias.
             Sin contraseñas. Imprímela o guárdala en PDF y tenla fuera del móvil: si lo pierdes, es lo que necesitas.</p>
@@ -414,9 +424,8 @@
           </div>
         </details>
 
-        <details class="card settings" open>
-          <summary class="settings__summary"><h2 class="card__title">Copias de seguridad</h2>
-            <span class="settings__hint" id="backupHint">—</span></summary>
+        <details class="card settings fold" data-fold="copias">
+          <summary class="settings__summary"></summary>
           <p class="settings__note" id="backupStatus">—</p>
           <label class="row">
             <span>Recordarme exportar</span>
@@ -441,9 +450,8 @@
             exporta aquí e importa allí.</p>
         </details>
 
-        <details class="card settings">
-          <summary class="settings__summary"><h2 class="card__title">Esta instalación</h2>
-            <span class="settings__hint" id="buildHintShort">Versión e instalar la app</span></summary>
+        <details class="card settings fold" data-fold="instalacion">
+          <summary class="settings__summary"></summary>
           <!-- Botón propio: Chrome Android bloquea su menú "Instalar app" si
                ya hay otra app instalada en alexlobar.github.io
                (ver PWA-Android-ya-instalada.md). Solo aparece cuando el
@@ -463,23 +471,14 @@
           <p class="settings__note" id="buildHint" hidden></p>
         </details>
 
-        <!-- Solo si hay algo: el sobre cifrado de "He olvidado la
-             contraseña" o unos datos que llegaron dañados. -->
-        <div class="card settings" id="rescueCard" hidden>
-          <h2 class="card__title">Copias de rescate</h2>
-          <p class="settings__note">Datos que la app no pudo abrir y guardó aparte para que no se pierdan.
-            Descárgalos antes de borrarlos: lo cifrado se abre con <em>Importar copia</em> y la contraseña de entonces.</p>
-          <ul class="layout" id="rescueList"></ul>
-        </div>
-
-        <details class="card settings">
-          <summary class="settings__summary"><h2 class="card__title">Borrar</h2>
-            <span class="settings__hint">Empezar de cero en este navegador</span></summary>
+        <details class="card settings fold" data-fold="borrar">
+          <summary class="settings__summary"></summary>
           <p class="settings__note">Borra todo lo apuntado en este navegador. Exporta antes una copia.</p>
           <div class="btn-row">
             <button type="button" class="btn btn--danger" id="btnReset">Borrar todos los datos</button>
           </div>
         </details>
+        </div>
 
         <!-- El texto cambia si hay contraseña (ui.renderSettings). -->
         <p class="privacy" id="privacyNote">🔒 Aquí no se guardan contraseñas ni números de tarjeta.</p>

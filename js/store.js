@@ -141,7 +141,11 @@ VD.store = (function () {
         backupDays: BACKUP_DAYS.indexOf(Number(s.backupDays)) >= 0 ? Number(s.backupDays) : 14,
         lastExport: U.isValidKey(s.lastExport) ? s.lastExport : null,
         homeCards: cleanLayout(s.homeCards, U.HOME_CARDS),
-        homeSections: cleanLayout(s.homeSections, U.KINDS)
+        homeSections: cleanLayout(s.homeSections, U.KINDS),
+        // Apartados de Ajustes fijados con 📌, en el orden en que se fijaron.
+        pinnedFolds: (Array.isArray(s.pinnedFolds) ? s.pinnedFolds : []).filter(function (id, i, all) {
+          return typeof id === 'string' && !!U.byId(U.SETTINGS_FOLDS, id) && all.indexOf(id) === i;
+        })
       }
     };
 

@@ -768,23 +768,60 @@ li[data-swipe="left"].swipe--armed::before { color: var(--warning); }
 /* ── 11f. AJUSTES DESPLEGABLES ─────────────────────────────── */
 details.settings { display: block; }
 details.settings[open] { display: grid; }
+/* Cabecera de cada apartado: icono · título y resumen · 📌 · flecha. */
 .settings__summary {
-  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--sp-2);
-  list-style: none; cursor: pointer; margin: calc(var(--sp-4) * -1); padding: var(--sp-4);
+  display: flex; align-items: center; gap: var(--sp-3);
+  list-style: none; cursor: pointer; margin: calc(var(--sp-4) * -1); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
   border-radius: var(--radius);
 }
-.settings__summary::-webkit-details-marker { display: none; }
+.settings__summary::-webkit-details-marker { display: none; }        /* quita el triángulo de serie */
 .settings__summary::after {
-  content: "›"; grid-column: 2; grid-row: 1 / 3;
+  content: "›"; flex: none; width: 1rem; text-align: center;
   font-size: 1.4rem; line-height: 1; color: var(--text-faint);
   transition: transform var(--dur) var(--ease);
 }
 details[open] > .settings__summary::after { transform: rotate(90deg); }
 .settings__summary:hover { background: var(--surface-2); }
-.settings__summary .card__title { margin: 0; }
-.settings__hint { grid-column: 1; font-size: var(--fs-sm); color: var(--text-muted); }
 details[open] > .settings__summary { margin-bottom: 0; }
-:root[data-density="compact"] .settings__summary { margin: calc(var(--sp-3) * -1); padding: var(--sp-3); }
+:root[data-density="compact"] .settings__summary { margin: calc(var(--sp-3) * -1); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); }
+
+.fold__icon {
+  flex: none; display: grid; place-items: center;
+  width: 38px; height: 38px; border-radius: 11px; font-size: 1.15rem;
+  background: var(--surface-2);
+}
+.fold__icon--accent { background: var(--accent-soft); }
+.fold__icon--ok     { background: var(--success-soft); }
+.fold__icon--warn   { background: var(--warning-soft); }
+.fold__icon--danger { background: var(--danger-soft); }
+.fold__txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+/* En los apartados el título es el de una fila de ajustes, no el
+   rótulo en versalitas de las tarjetas del Resumen. */
+.fold__txt .card__title {
+  margin: 0; font-size: var(--fs-md); font-weight: 700; color: var(--text);
+  text-transform: none; letter-spacing: 0;
+}
+.settings__hint { font-size: var(--fs-sm); color: var(--text-muted); }
+.fold__summary {                                                     /* el resumen: máximo 2 líneas */
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+
+/* La chincheta: apagada hasta que se fija. */
+.fold__pin {
+  flex: none; display: grid; place-items: center;
+  width: 40px; height: 40px; border: 0; border-radius: 50%; background: none;
+  font-size: 1rem; opacity: .35; filter: grayscale(1);
+  transition: opacity var(--dur) var(--ease);
+}
+.fold__pin:hover { opacity: .8; background: var(--surface-3); }
+.fold__pin[aria-pressed="true"] { opacity: 1; filter: none; }
+
+/* Fijado: arriba, con borde de color, siempre abierto y sin flecha. */
+.fold.is-pinned { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.fold.is-pinned > .settings__summary { cursor: default; }
+.fold.is-pinned > .settings__summary:hover { background: none; }
+.fold.is-pinned > .settings__summary::after { content: none; }
+#settingsFolds > .card + .card { margin-top: var(--sp-3); }
 
 /* ── 11g. REVISIÓN TRIMESTRAL ──────────────────────────────── */
 .review__progress { font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); }

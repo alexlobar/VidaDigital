@@ -207,6 +207,17 @@ VD.app = (function () {
     });
   }
 
+  /** 📌 de Ajustes: fija el apartado arriba y abierto, o lo desfija. */
+  function togglePin(id) {
+    const pinned = S.getSettings().pinnedFolds.slice();
+    const i = pinned.indexOf(id);
+    if (i >= 0) pinned.splice(i, 1);
+    else pinned.push(id);
+    // El foco sigue en la misma 📌 aunque el apartado cambie de sitio.
+    UI.focusAfterRender(['[data-pin="' + id + '"]']);
+    S.setSetting('pinnedFolds', pinned);
+  }
+
   /** Pausar o reactivar una suscripción (deslizando), con Deshacer. */
   function toggleActive(id) {
     const sub = S.getItem('subs', id);
@@ -812,11 +823,17 @@ VD.app = (function () {
 
       const t = e.target.closest('[data-back], [data-view], [data-add], [data-migrate], [data-copy-done], ' +
                                  '[data-open-id], [data-tag-filter], [data-toggle-archived], [data-import-excel], ' +
-                                 '[data-device-used], [data-device-charged], [data-trial-cal], [data-email], [data-review-kind], ' +
+                                 '[data-device-used], [data-device-charged], [data-trial-cal], [data-email], [data-review-kind], [data-pin], ' +
                                  '[data-accent], [data-layout-move], [data-rescue-download], [data-rescue-delete], ' +
                                  '.item[data-id], .event[data-id]');
       if (!t) return;
-      if (t.hasAttribute('data-back')) back();
+      if (t.dataset.pin) {
+        // La 📌 está dentro del <summary>: sin preventDefault, el toque
+        // también abriría o cerraría el apartado.
+        e.preventDefault();
+        togglePin(t.dataset.pin);
+      }
+      else if (t.hasAttribute('data-back')) back();
       else if (t.dataset.accent) S.setSetting('accent', t.dataset.accent);
       else if (t.dataset.rescueDownload) downloadRescue(Number(t.dataset.rescueDownload));
       else if (t.dataset.rescueDelete) deleteRescue(Number(t.dataset.rescueDelete));

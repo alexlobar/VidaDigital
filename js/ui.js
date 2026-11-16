@@ -69,7 +69,7 @@ VD.ui = (function () {
       'toastStack',
       'spendTrial', 'trialsCard', 'trialsLine', 'trialsList', 'reviewCard', 'reviewLine', 'btnReview',
       'emailsCard', 'emailsLine', 'emailsList', 'storedCard', 'storedBig', 'storedTotal', 'storedLine', 'storedList',
-      'setDensity', 'pwHint', 'backupHint',
+      'setDensity', 'settingsFolds',
       'reviewModal', 'reviewProgress', 'reviewItem',
       'btnReviewClose', 'btnReviewSkip', 'btnReviewArchive', 'btnReviewEdit', 'btnReviewOk',
       'reviewKinds', 'emergencyBody', 'btnPrint'
@@ -138,6 +138,95 @@ VD.ui = (function () {
     });
 
     initSwipe();
+    buildFolds();
+  }
+
+  /* ── Apartados de Ajustes (receta Ajustes-plegados.md) ────
+     <details> nativo para plegar; la cabecera sale de
+     U.SETTINGS_FOLDS. Fijado con 📌: sube arriba en el orden en que se
+     fijó, siempre abierto y sin flecha. Al repintar no se toca el
+     `open` de los demás: el apartado en el que estabas sigue abierto. ── */
+
+  const folds = {};          // id → { node, sum, pin }
+
+  function buildFolds() {
+    U.SETTINGS_FOLDS.forEach(function (f) {
+      const node = els.settingsFolds.querySelector('[data-fold="' + f.id + '"]');
+      if (!node) return;
+      const summary = node.querySelector(':scope > summary');
+      const sum = el('span', { class: 'settings__hint fold__summary', text: f.hint });
+      const pin = el('button', {
+        type: 'button', class: 'fold__pin', 'data-pin': f.id, 'aria-pressed': 'false',
+        'aria-label': 'Fijar arriba y abierto: ' + f.name, title: 'Fijar arriba', text: '📌'
+      });
+      summary.textContent = '';
+      summary.appendChild(el('span', { class: 'fold__icon fold__icon--' + f.tone, 'aria-hidden': 'true', text: f.icon }));
+      summary.appendChild(el('span', { class: 'fold__txt' }, [el('h2', { class: 'card__title', text: f.name }), sum]));
+      summary.appendChild(pin);
+      folds[f.id] = { node: node, sum: sum, pin: pin };
+    });
+
+    // Un fijado no se pliega: el toque en su cabecera no hace nada (la 📌
+    // la gestiona app.js, que también cancela el plegado).
+    els.settingsFolds.addEventListener('click', function (e) {
+      const summary = e.target.closest('summary');
+      if (!summary || e.target.closest('[data-pin]')) return;
+      if (summary.parentNode.classList.contains('is-pinned')) e.preventDefault();
+    });
+  }
+
+  /** "Tema oscuro · Turquesa · listas cómodas": lo elegido en cada apartado. */
+  function foldSummaries(s, today) {
+    const accent = U.byId(U.ACCENTS, s.accent);
+    const count = function (layout, total) { return total - layout.hidden.length; };
+    const enc = S.isEncrypted();
+    const live = C.live(S.getState());
+    const important = live.accounts.filter(function (a) { return a.important && a.status !== 'borrada'; }).length;
+    const mails = C.emails(S.getState()).length;
+    const every = { 0: 'sin recordatorio', 7: 'aviso cada semana', 14: 'aviso cada 2 semanas', 30: 'aviso cada mes' }[s.backupDays];
+    const standalone = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    return {
+      apariencia: [s.theme === 'light' ? 'Tema claro' : 'Tema oscuro', accent ? accent.name : '',
+                   s.density === 'compact' ? 'listas compactas' : 'listas cómodas'].filter(Boolean).join(' · '),
+      resumen: count(s.homeSections, U.KINDS.length) + ' de ' + U.KINDS.length + ' secciones · ' +
+               count(s.homeCards, U.HOME_CARDS.length) + ' de ' + U.HOME_CARDS.length + ' tarjetas',
+      contrasena: !S.cryptoAvailable() ? 'No disponible en este navegador'
+                : enc ? '🔒 Activada: datos y copias cifrados' : 'Sin contraseña: tus datos no van cifrados',
+      emergencia: mails || important
+        ? [mails ? mails + (mails === 1 ? ' correo' : ' correos') : '',
+           important ? important + (important === 1 ? ' cuenta importante' : ' cuentas importantes') : ''].filter(Boolean).join(' · ')
+        : '',
+      copias: (s.lastExport ? 'Última ' + relative(today, s.lastExport) : 'Aún no has hecho ninguna') + ' · ' + every,
+      instalacion: 'Versión ' + U.version + ' · ' + (standalone ? 'app instalada' : 'en el navegador'),
+      borrar: ''
+    };
+  }
+
+  function renderFolds(s, today) {
+    const text = foldSummaries(s, today);
+    const pinned = s.pinnedFolds;
+
+    U.SETTINGS_FOLDS.forEach(function (f) {
+      const fold = folds[f.id];
+      if (!fold) return;
+      const on = pinned.indexOf(f.id) >= 0;
+      fold.sum.textContent = text[f.id] || f.hint;
+      // Al desfijar vuelve plegado a su sitio; al fijar, abierto.
+      if (fold.node.classList.contains('is-pinned') !== on) fold.node.open = on;
+      fold.node.classList.toggle('is-pinned', on);
+      fold.pin.setAttribute('aria-pressed', on ? 'true' : 'false');
+      fold.pin.setAttribute('aria-label', (on ? 'Desfijar: ' : 'Fijar arriba y abierto: ') + f.name);
+      fold.pin.title = on ? 'Desfijar' : 'Fijar arriba';
+    });
+
+    // Orden: los fijados en el orden en que se fijaron; luego el resto, de
+    // serie. Solo se mueven los nodos si el orden cambia (mover quita el foco).
+    const order = pinned.concat(U.SETTINGS_FOLDS.map(function (f) { return f.id; })
+      .filter(function (id) { return pinned.indexOf(id) < 0; }));
+    const now = Array.prototype.map.call(els.settingsFolds.children, function (n) { return n.dataset.fold; });
+    if (now.join() !== order.join()) {
+      order.forEach(function (id) { if (folds[id]) els.settingsFolds.appendChild(folds[id].node); });
+    }
   }
 
   /* ── Deslizar las filas (móvil) ───────────────────────────
@@ -1564,13 +1653,11 @@ VD.ui = (function () {
 
     if (!s.lastExport) {
       els.backupStatus.textContent = 'Aún no has exportado ninguna copia.';
-      els.backupHint.textContent = 'Aún no has hecho ninguna';
     } else {
       els.backupStatus.textContent = 'Última copia: ' + U.formatDate(s.lastExport) +
         ' (' + relative(today, s.lastExport) + ').';
-      els.backupHint.textContent = 'Última ' + relative(today, s.lastExport);
     }
-    els.pwHint.textContent = S.isEncrypted() ? '🔒 Activada: datos cifrados' : 'Sin contraseña';
+    renderFolds(s, today);
 
     // Compartir a Drive solo tiene sentido en pantallas táctiles: en el
     // ordenador el menú de compartir no ofrece Drive, y se descarga.

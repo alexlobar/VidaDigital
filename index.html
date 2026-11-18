@@ -2,7 +2,7 @@
 <!-- data-build tiene que coincidir con VERSION en js/utils.js y con CACHE en
      sw.js. Si el navegador sirve un index.html de una versión y unos .js de
      otra, la app lo detecta y avisa en vez de quedarse sin responder. -->
-<html lang="es" data-theme="dark" data-build="2.8.0">
+<html lang="es" data-theme="dark" data-build="2.9.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -380,6 +380,14 @@
             </select>
           </label>
           <label class="row">
+            <span>Menú del Resumen</span>
+            <select id="setTileSize">
+              <option value="grande">Grande: más claro</option>
+              <option value="normal">Normal</option>
+              <option value="pequeno">Pequeño: caben más</option>
+            </select>
+          </label>
+          <label class="row">
             <span>Listas</span>
             <select id="setDensity">
               <option value="comfy">Cómodas</option>
@@ -566,6 +574,29 @@
         <button type="submit" class="btn btn--primary" id="btnImportRun">Importar</button>
       </footer>
     </form>
+  </dialog>
+
+  <!-- ══ FICHA DE DETALLE ══
+       Al tocar un elemento: cada dato por separado, con su etiqueta, las
+       notas enteras, lo enlazado y botones para copiar. Editar abre el
+       formulario encima; al cerrarlo, la ficha se actualiza. ui.renderDetail. -->
+  <dialog class="modal modal--small" id="detailModal" aria-labelledby="detailTitle">
+    <div class="modal__form">
+      <header class="modal__head detail__head">
+        <span class="detail__logo" id="detailLogo"></span>
+        <div class="detail__heading">
+          <h2 class="modal__title" id="detailTitle">—</h2>
+          <p class="detail__sub" id="detailSub">—</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnDetailClose" aria-label="Cerrar">✕</button>
+      </header>
+      <div class="modal__body modal__body--single detail" id="detailBody"></div>
+      <footer class="modal__foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="btnDetailDone">Cerrar</button>
+        <button type="button" class="btn btn--primary" id="btnDetailEdit">✏️ Editar</button>
+      </footer>
+    </div>
   </dialog>
 
   <!-- ══ REVISIÓN TRIMESTRAL ══

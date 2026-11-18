@@ -69,7 +69,9 @@ VD.ui = (function () {
       'toastStack',
       'spendTrial', 'trialsCard', 'trialsLine', 'trialsList', 'reviewCard', 'reviewLine', 'btnReview',
       'emailsCard', 'emailsLine', 'emailsList', 'storedCard', 'storedBig', 'storedTotal', 'storedLine', 'storedList',
-      'setDensity', 'settingsFolds',
+      'setDensity', 'settingsFolds', 'setTileSize',
+      'detailModal', 'detailLogo', 'detailTitle', 'detailSub', 'detailBody',
+      'btnDetailClose', 'btnDetailDone', 'btnDetailEdit',
       'reviewModal', 'reviewProgress', 'reviewItem',
       'btnReviewClose', 'btnReviewSkip', 'btnReviewArchive', 'btnReviewEdit', 'btnReviewOk',
       'reviewKinds', 'emergencyBody', 'btnPrint'
@@ -139,6 +141,45 @@ VD.ui = (function () {
 
     initSwipe();
     buildFolds();
+    buildCardFolds();
+  }
+
+  /* ── Plegar las tarjetas del Resumen ──────────────────────
+     Cada tarjeta lleva arriba su título, una línea corta (solo se ve
+     plegada: «22,98 € al mes») y un botón ▾. Las plegadas se guardan en
+     settings.foldedCards. ─────────────────────────────────────── */
+
+  const cardFolds = {};      // id → { card, peek, btn }
+  let cardPeek = {};         // id → la línea corta; renderHome la rellena
+
+  function buildCardFolds() {
+    U.HOME_CARDS.forEach(function (c) {
+      const card = els[c.id + 'Card'];
+      const title = card && card.querySelector(':scope > .card__title');
+      if (!title) return;
+      const peek = el('span', { class: 'card__peek' });
+      const btn = el('button', { type: 'button', class: 'card__fold', 'data-card-fold': c.id,
+                                 'aria-expanded': 'true', 'aria-label': 'Plegar ' + c.name, title: 'Plegar', text: '▾' });
+      const head = el('div', { class: 'card__head' });
+      card.insertBefore(head, title);
+      head.appendChild(title);
+      head.appendChild(peek);
+      head.appendChild(btn);
+      cardFolds[c.id] = { card: card, peek: peek, btn: btn, name: c.name };
+    });
+  }
+
+  function applyCardFolds() {
+    const folded = S.getSettings().foldedCards;
+    Object.keys(cardFolds).forEach(function (id) {
+      const f = cardFolds[id];
+      const on = folded.indexOf(id) >= 0;
+      f.card.classList.toggle('card--folded', on);
+      f.peek.textContent = cardPeek[id] || '';
+      f.btn.setAttribute('aria-expanded', on ? 'false' : 'true');
+      f.btn.setAttribute('aria-label', (on ? 'Desplegar ' : 'Plegar ') + f.name);
+      f.btn.title = on ? 'Desplegar' : 'Plegar';
+    });
   }
 
   /* ── Apartados de Ajustes (receta Ajustes-plegados.md) ────
@@ -187,6 +228,7 @@ VD.ui = (function () {
     const standalone = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
     return {
       apariencia: [s.theme === 'light' ? 'Tema claro' : 'Tema oscuro', accent ? accent.name : '',
+                   { grande: 'menú grande', normal: 'menú normal', pequeno: 'menú pequeño' }[s.tileSize],
                    s.density === 'compact' ? 'listas compactas' : 'listas cómodas'].filter(Boolean).join(' · '),
       resumen: count(s.homeSections, U.KINDS.length) + ' de ' + U.KINDS.length + ' secciones · ' +
                count(s.homeCards, U.HOME_CARDS.length) + ' de ' + U.HOME_CARDS.length + ' tarjetas',
@@ -463,11 +505,14 @@ VD.ui = (function () {
 
   /** Fila pulsable que abre un elemento; la usan las tarjetas del Resumen. */
   function rowButton(kindId, item, date, meta, tone) {
-    const d = date ? U.fromKey(date) : null;
+    // `date`: la fecha (el cuadrito día/mes) o ya un elemento (la cuenta atrás).
+    const lead = date && typeof date === 'object' ? date : null;
+    const d = date && !lead ? U.fromKey(date) : null;
     return el('button', {
       type: 'button', class: 'event' + (tone ? ' event--' + tone : ''),
       'data-kind': kindId, 'data-id': item.id
     }, [
+      lead,
       d ? el('span', { class: 'event__date' }, [
         el('span', { class: 'event__day', text: String(d.getDate()) }),
         el('span', { class: 'event__month', text: fmtMonth.format(d).replace('.', '') })
@@ -483,6 +528,31 @@ VD.ui = (function () {
   /** "Quedan 5 días" / "Acaba mañana" / "Acaba hoy" */
   function trialLeft(days) {
     return days === 0 ? 'Acaba hoy' : days === 1 ? 'Acaba mañana' : 'Quedan ' + days + ' días';
+  }
+
+  const fmtWeek = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+
+  /** "jue 20 nov": con el día de la semana se sitúa mejor. */
+  function weekDate(key) {
+    return fmtWeek.format(U.fromKey(key)).replace(',', '').replace(/\./g, '');
+  }
+
+  /**
+   * Cuenta atrás de una prueba gratis: el número grande y debajo «días».
+   * Verde con margen, ámbar la última semana, rojo los dos últimos días
+   * (y «HOY» el último). Negativo: ya acabó y cobra.
+   */
+  function countdownEl(days, small) {
+    const tone = days <= 2 ? 'danger' : days <= 7 ? 'warn' : 'ok';
+    const num = days < 0 ? '!' : days === 0 ? 'HOY' : String(days);
+    const unit = days < 0 ? 'ya cobra' : days === 0 ? 'acaba' : days === 1 ? 'día' : 'días';
+    return el('span', {
+      class: 'countdown countdown--' + tone + (small ? ' countdown--sm' : ''),
+      title: days < 0 ? 'La prueba ya acabó' : trialLeft(days)
+    }, [
+      el('span', { class: 'countdown__num', text: num }),
+      el('span', { class: 'countdown__unit', text: unit })
+    ]);
   }
 
   /** Lo que costará al acabar: "luego 9,99 € / mes", o '' sin precio. */
@@ -518,10 +588,10 @@ VD.ui = (function () {
     const ended = x.days < 0;
     const meta = ended
       ? 'Acabó ' + relative(today, s.trialEnd) + ' · ya cobra' + (trialThen(s) ? ' ' + trialThen(s).slice(6) : '') + ' · ¿te diste de baja?'
-      : [trialLeft(x.days), trialThen(s)].filter(Boolean).join(' · ');
+      : ['Acaba el ' + weekDate(s.trialEnd), trialThen(s)].filter(Boolean).join(' · ');
     const tone = ended || x.days <= 2 ? 'danger' : x.days <= 7 ? 'warn' : '';
     return el('li', { class: 'event-row' }, [
-      rowButton('subs', s, s.trialEnd, meta, tone),
+      rowButton('subs', s, countdownEl(x.days), meta, tone),
       cancelLink(s),
       ended ? null : calButton(s)
     ]);
@@ -554,6 +624,9 @@ VD.ui = (function () {
   function renderHome(today) {
     const state = S.getState();
     els.homeWelcome.hidden = U.KINDS.some(function (k) { return state[k.id].length > 0; });
+    // La línea corta de cada tarjeta, para cuando está plegada.
+    cardPeek = {};
+    const many = function (n, one, more) { return n + ' ' + (n === 1 ? one : more); };
 
     renderMigration(state, 'apps');
     renderMigration(state, 'programs');
@@ -574,11 +647,19 @@ VD.ui = (function () {
       ? '🎁 ' + t.trialSubs + ' en prueba gratis, sin contar' +
         (t.trialMonth ? ': + ' + U.money(t.trialMonth) + ' al mes si te ' + (t.trialSubs === 1 ? 'quedas con ella' : 'quedas con todas') : '')
       : '';
+    cardPeek.spend = U.money(t.month) + ' al mes' + (t.trialSubs ? ' · 🎁 ' + t.trialSubs + ' en prueba' : '');
 
     // Pruebas gratis: cuánto queda de cada una y el aviso al calendario.
     const tr = C.trials(state, today);
     els.trialsCard.hidden = !tr.running.length && !tr.ended.length;
     els.trialsList.textContent = '';
+    if (tr.running.length) {
+      const first = tr.running[0];
+      cardPeek.trials = first.item.name + ': ' + lowerFirst(trialLeft(first.days)) +
+                        (tr.running.length > 1 ? ' · +' + (tr.running.length - 1) : '');
+    } else if (tr.ended.length) {
+      cardPeek.trials = '⚠️ ' + many(tr.ended.length, 'ya cobra', 'ya cobran');
+    }
     if (!els.trialsCard.hidden) {
       const parts = [];
       if (tr.running.length) {
@@ -594,6 +675,7 @@ VD.ui = (function () {
     // Revisión trimestral
     const rq = C.reviewQueue(state, today);
     els.reviewCard.hidden = !rq.length;
+    cardPeek.review = many(rq.length, 'por revisar', 'por revisar');
     els.reviewKinds.textContent = '';
     if (rq.length) {
       els.reviewLine.textContent = (rq.length === 1 ? '1 cosa lleva' : rq.length + ' cosas llevan') +
@@ -617,6 +699,8 @@ VD.ui = (function () {
     // Tus correos: qué arrastra perder cada uno
     const mails = C.emails(state);
     els.emailsCard.hidden = !mails.length;
+    const unsafe = mails.filter(function (m) { return m.self && m.self.twofa === 'no'; }).length;
+    cardPeek.emails = many(mails.length, 'correo', 'correos') + (unsafe ? ' · ⚠️ ' + unsafe + ' sin verificación' : '');
     els.emailsList.textContent = '';
     if (mails.length) {
       els.emailsLine.textContent = 'Si pierdes un correo, pierdes la forma de recuperar todo lo que cuelga de él. ' +
@@ -627,6 +711,7 @@ VD.ui = (function () {
     // Dispositivos parados: lo que vale lo que está en un cajón
     const st = C.stored(state, today);
     els.storedCard.hidden = !st.items.length;
+    cardPeek.stored = st.total ? U.money(st.total) + ' en cajones' : many(st.items.length, 'parado', 'parados');
     els.storedList.textContent = '';
     if (st.items.length) {
       els.storedBig.hidden = !st.total;
@@ -661,15 +746,22 @@ VD.ui = (function () {
     els.homeUpcoming.textContent = '';
     events.forEach(function (ev) {
       const n = U.daysBetween(today, ev.date);
+      // Fin de prueba gratis: en vez de la fecha, la cuenta atrás.
       els.homeUpcoming.appendChild(el('li', null, [
-        rowButton(ev.kind, ev.item, ev.date, ev.text + ' · ' + relative(today, ev.date),
+        rowButton(ev.kind, ev.item, ev.trial ? countdownEl(n) : ev.date,
+                  ev.text + ' · ' + (ev.trial ? 'el ' + weekDate(ev.date) : relative(today, ev.date)),
                   ev.overdue ? 'danger' : ev.soon || n <= 3 ? 'warn' : '')
       ]));
     });
     els.homeUpcomingEmpty.hidden = events.length > 0;
+    cardPeek.upcoming = events.length
+      ? many(events.length, 'aviso', 'avisos') + ' · ' + events[0].item.name + ' ' + relative(today, events[0].date)
+      : 'Nada a la vista';
 
     // Seguridad
     const sec = C.security(state);
+    cardPeek.security = !sec.total ? '' : sec.without
+      ? '⚠️ ' + sec.without + ' de ' + sec.total + ' sin verificación' : '✅ Todas con verificación';
     els.securityList.textContent = '';
     if (!sec.total) {
       els.securityLine.textContent = 'Cuando apuntes tus cuentas, aquí verás cuáles no tienen verificación en dos pasos.';
@@ -692,6 +784,7 @@ VD.ui = (function () {
     els.copiesHomeList.textContent = '';
     if (cp.pending.length) {
       const soon = cp.pending.length - cp.late;
+      cardPeek.copies = cp.late ? '⚠️ ' + many(cp.late, 'atrasada', 'atrasadas') : many(soon, 'toca esta semana', 'tocan esta semana');
       els.copiesLine.textContent = (cp.late ? '⚠️ ' + cp.late + (cp.late === 1 ? ' copia atrasada' : ' copias atrasadas') : '') +
         (cp.late && soon ? ' · ' : '') + (soon ? soon + ' toca' + (soon === 1 ? '' : 'n') + ' esta semana' : '') +
         '. Ábrela y pulsa «Hecha hoy» al hacerla.';
@@ -712,6 +805,8 @@ VD.ui = (function () {
       if (care.toCharge.length) parts.push('🔋 ' + care.toCharge.length + (care.toCharge.length === 1 ? ' toca cargarlo' : ' toca cargarlos'));
       if (care.idle.length) parts.push('💤 ' + care.idle.length + (care.idle.length === 1 ? ' lleva' : ' llevan') + ' más de 6 meses sin usarse');
       els.careLine.textContent = parts.join(' · ') + '. Usa «Cargado» y «Usado» en su fila.';
+      cardPeek.care = [care.toCharge.length ? '🔋 ' + care.toCharge.length + ' por cargar' : '',
+                       care.idle.length ? '💤 ' + care.idle.length + ' sin usar' : ''].filter(Boolean).join(' · ');
       care.toCharge.forEach(function (x) {
         els.careList.appendChild(el('li', null, [
           rowButton('devices', x.item, null, chargeText(x.status, today), x.status.charge === 'soon' ? 'warn' : 'danger')
@@ -730,6 +825,7 @@ VD.ui = (function () {
     els.cleanupCard.hidden = !clean.pending.length;
     els.cleanupList.textContent = '';
     if (clean.pending.length) {
+      cardPeek.cleanup = many(clean.pending.length, 'por borrar', 'por borrar');
       els.cleanupLine.textContent = clean.pending.length +
         (clean.pending.length === 1 ? ' cuenta por borrar' : ' cuentas por borrar') +
         (clean.done ? ' · ya has borrado ' + clean.done : '') +
@@ -755,9 +851,12 @@ VD.ui = (function () {
       if (ALWAYS_CARDS.indexOf(id) >= 0) card.hidden = false;
       if (layout.hidden.indexOf(id) >= 0) card.hidden = true;
     });
+    applyCardFolds();
 
-    // El menú: un recuadro por sección con su dato más útil.
+    // El menú: un recuadro por sección con su dato más útil. Su tamaño
+    // (grande, normal, pequeño) se elige en Ajustes → Apariencia.
     const sections = S.getSettings().homeSections;
+    els.homeTiles.dataset.size = S.getSettings().tileSize;
     els.homeTiles.textContent = '';
     sections.order.map(U.kindById).forEach(function (k) {
       if (!k || sections.hidden.indexOf(k.id) >= 0) return;
@@ -852,6 +951,7 @@ VD.ui = (function () {
     const m = C.migration(state, kindId);
     id('Card').hidden = !m.total;
     if (!m.total) return;
+    cardPeek[cfg.card] = m.left.length ? m.done + ' de ' + m.total + ' ' + cfg.done : '✅ Completado';
 
     const pct = Math.round(m.done / m.total * 100);
     id('Fill').style.setProperty('--w', pct + '%');
@@ -909,11 +1009,13 @@ VD.ui = (function () {
         // Es lo que más se olvida: tiene que saltar a la vista.
         d.trial = true;
         d.value = 'Gratis';
-        // Corta, para que quepa con el nombre: "🎁 4 días", "🎁 Mañana", "🎁 Hoy".
+        // En las filas, la cuenta atrás grande (card); la insignia queda
+        // para donde no cabe (revisión, buscador).
+        d.countdown = left;
         d.badge = { text: '🎁 ' + (left === 0 ? 'Hoy' : left === 1 ? 'Mañana' : left + ' días'),
                     tone: left <= 7 ? 'danger' : 'warn' };
-        const then = trialThen(it);
-        d.meta.push(then ? then.charAt(0).toUpperCase() + then.slice(1) : 'Prueba hasta el ' + U.formatDate(it.trialEnd));
+        d.meta.push('🎁 Gratis hasta el ' + weekDate(it.trialEnd));
+        if (trialThen(it)) d.meta.push(trialThen(it));
       }
       if (it.myPrice === 0) {
         d.meta.push('Te la pagan' + (it.price ? ' (' + U.money(it.price) + ')' : ''));
@@ -928,14 +1030,17 @@ VD.ui = (function () {
         const next = C.nextCharge(it, today);
         // En prueba, el primer cobro de verdad es al acabar (o después).
         const first = left !== null && (!next || next < it.trialEnd) ? it.trialEnd : next;
-        if (first) d.meta.push((left !== null ? 'Primer cobro ' : 'Próximo cobro ') + U.formatDate(first));
+        // En prueba, si el primer cobro es el día que acaba, ya está dicho.
+        if (first && !(left !== null && first === it.trialEnd)) {
+          d.meta.push((left !== null ? 'Primer cobro ' : 'Próximo cobro ') + U.formatDate(first));
+        }
         if (mine && p.id !== 'mensual' && left === null) d.meta.push('≈ ' + U.money(C.monthly(it)) + ' al mes');
       }
-      if (it.account) d.meta.push(it.account);
+      if (it.account) d.meta.push('👤 ' + it.account);
 
     } else if (kindId === 'accounts') {
-      if (it.user) d.meta.push(it.user);
-      if (it.recovery && it.status !== 'borrada') d.meta.push('Recuperación: ' + it.recovery);
+      if (it.user) d.meta.push('👤 ' + it.user);
+      if (it.recovery && it.status !== 'borrada') d.meta.push('🛟 ' + it.recovery);
       d.star = it.important && it.status !== 'borrada';
       d.dim = it.status === 'borrada';
       if (it.status === 'borrada') d.badge = { text: 'Borrada', tone: 'muted' };
@@ -945,7 +1050,7 @@ VD.ui = (function () {
         : { text: U.optionName(U.TWOFA, it.twofa), tone: 'ok' };
 
     } else if (kindId === 'apps' || kindId === 'programs') {
-      if (it.account) d.meta.push(it.account);
+      if (it.account) d.meta.push('👤 ' + it.account);
       if (it.login && it.login !== 'nose') d.meta.push(U.optionName(U.LOGIN_METHODS, it.login));
       if (it.source) d.meta.push(it.source);
       if (it.transfer && it.migration !== 'lista') d.meta.push('Pasar: ' + it.transfer);
@@ -974,7 +1079,7 @@ VD.ui = (function () {
 
     } else if (kindId === 'licenses') {
       if (it.keyWhere) d.meta.push('Clave: ' + it.keyWhere);
-      if (it.account) d.meta.push(it.account);
+      if (it.account) d.meta.push('👤 ' + it.account);
       if (it.price) d.value = U.money(it.price);
       if (!it.expires) d.badge = { text: 'Para siempre', tone: 'muted' };
       else {
@@ -1035,15 +1140,20 @@ VD.ui = (function () {
       el('span', { class: 'item__body' }, [
         el('span', { class: 'item__name' }, [
           it.name,
-          d.star ? el('span', { class: 'item__star', title: 'Importante', text: ' ★' }) : null
+          d.star ? el('span', { class: 'item__star', title: 'Importante', text: ' ★' }) : null,
+          // Tiene notas: se leen enteras en su ficha.
+          it.notes ? el('span', { class: 'item__has-notes', title: 'Tiene notas', 'aria-label': '(tiene notas)', text: ' 📝' }) : null
         ]),
         d.meta.length ? el('span', { class: 'item__meta', text: d.meta.join(' · ') }) : null,
         tags
       ]),
-      el('span', { class: 'item__side' }, [
-        d.value ? el('span', { class: 'item__value', text: d.value }) : null,
-        d.badge ? el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }) : null
-      ])
+      el('span', { class: 'item__side' }, d.countdown !== undefined && !it.archived
+        // Prueba gratis: la cuenta atrás, grande, en vez de precio e insignia.
+        ? [countdownEl(d.countdown, true)]
+        : [
+          d.value ? el('span', { class: 'item__value', text: d.value }) : null,
+          d.badge ? el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }) : null
+        ])
     ]);
 
     // Al cambiar de móvil u ordenador se marcan decenas seguidas: un toque
@@ -1649,6 +1759,7 @@ VD.ui = (function () {
     const s = S.getSettings();
     els.setTheme.value = s.theme;
     els.setDensity.value = s.density;
+    els.setTileSize.value = s.tileSize;
     els.setBackup.value = String(s.backupDays);
 
     if (!s.lastExport) {
@@ -2072,6 +2183,169 @@ VD.ui = (function () {
       text: '🔒 No contiene contraseñas, pero sí qué cuentas tienes y cómo se recuperan: guárdala como un documento importante, no a la vista.' }));
   }
 
+  /* ── Ficha de detalle ─────────────────────────────────────
+     Al tocar un elemento: cada campo con su etiqueta, en su propia
+     fila, las notas enteras, botones para copiar (usuario, cuenta, nº
+     de serie), lo enlazado y lo que falta por apuntar. Se pinta desde
+     los mismos campos que el formulario (U.KINDS). ─────────── */
+
+  let detailKind = null;
+  let detailId = null;
+
+  // Los datos que se copian a menudo: un toque y al portapapeles.
+  const COPYABLE = ['user', 'account', 'serial', 'model'];
+  // Lo que conviene tener apuntado en cada sección: si falta, se dice.
+  const KEY_FIELDS = {
+    subs: ['price', 'nextDate', 'account', 'payment'],
+    accounts: ['user', 'recovery'],
+    apps: ['account'],
+    programs: ['source'],
+    devices: ['serial', 'location'],
+    licenses: ['keyWhere'],
+    copies: ['where', 'lastDate'],
+    webs: ['expires']
+  };
+  const SKIP_DETAIL = ['name', 'category', 'logo', 'tags', 'links'];
+
+  /** El valor de un campo listo para leer: { text, href, pre, copy, tone } o null si está vacío. */
+  function detailValue(kindId, f, it, today) {
+    const v = it[f.key];
+    if (f.type === 'check') return { text: v ? 'Sí' : 'No' };
+    if (v === null || v === undefined || v === '') return null;
+    switch (f.type) {
+      case 'select': return { text: U.optionName(f.options, v) || String(v) };
+      case 'money': return { text: U.money(v) };
+      case 'url': return { text: U.shortUrl(v), href: U.safeUrl(v) };
+      case 'textarea': return { text: v, pre: true };
+      case 'date': {
+        // El próximo cobro guardado puede ser de hace meses: se enseña el que toca.
+        const key = kindId === 'subs' && f.key === 'nextDate' ? (C.nextCharge(it, today) || v) : v;
+        const n = U.daysBetween(today, key);
+        return { text: U.formatDate(key) + ' · ' + relative(today, key),
+                 tone: f.key === 'trialEnd' && n >= 0 ? (n <= 2 ? 'danger' : n <= 7 ? 'warn' : '') : '' };
+      }
+      default: return { text: String(v), copy: COPYABLE.indexOf(f.key) >= 0 };
+    }
+  }
+
+  function renderDetail(today) {
+    const kind = U.kindById(detailKind);
+    const it = kind ? S.getItem(detailKind, detailId) : null;
+    if (!it) { closeDetail(); return; }
+    const d = describe(detailKind, it, today);
+    const body = els.detailBody;
+
+    els.detailLogo.textContent = '';
+    els.detailLogo.appendChild(logoEl(it));
+    els.detailTitle.textContent = it.name + (d.star ? ' ★' : '');
+    els.detailSub.textContent = [kind.icon + ' ' + kind.one.charAt(0).toUpperCase() + kind.one.slice(1),
+                                 catOf(kind, it).name, it.archived ? 'Archivado' : ''].filter(Boolean).join(' · ');
+    body.textContent = '';
+
+    // Arriba, el estado de un vistazo: la cuenta atrás, el importe, la insignia.
+    const status = [];
+    if (d.countdown !== undefined) status.push(countdownEl(d.countdown));
+    else if (d.value) status.push(el('span', { class: 'detail__value', text: d.value }));
+    if (d.badge && d.countdown === undefined) status.push(el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }));
+    if (d.trial) status.push(el('span', { class: 'detail__status-text', text: 'Prueba gratis: ' + lowerFirst(trialLeft(d.countdown)) }));
+    if (status.length) body.appendChild(el('div', { class: 'detail__status' }, status));
+
+    // Cada campo, con su etiqueta.
+    const rows = [];
+    let notes = null;
+    kind.fields.forEach(function (f) {
+      if (SKIP_DETAIL.indexOf(f.key) >= 0) return;
+      const v = detailValue(detailKind, f, it, today);
+      if (!v) return;
+      if (f.key === 'notes') { notes = v; return; }
+      rows.push(el('div', { class: 'detail__row' }, [
+        // "Importante: perderla sería un problema" → "Importante".
+        el('dt', { class: 'detail__label', text: f.label.replace(/ \(€\)$/, '').split(':')[0] }),
+        el('dd', { class: 'detail__data' + (v.tone ? ' detail__data--' + v.tone : '') }, [
+          v.href ? el('a', { href: v.href, target: '_blank', rel: 'noopener noreferrer', text: v.text + ' ↗' })
+                 : el('span', { class: 'detail__text', text: v.text }),
+          v.copy ? el('button', { type: 'button', class: 'copy-btn', 'data-copy': v.text,
+                                  'aria-label': 'Copiar ' + f.label.toLowerCase(), text: 'Copiar' }) : null
+        ])
+      ]));
+    });
+    if (rows.length) body.appendChild(el('dl', { class: 'detail__list' }, rows));
+
+    if (notes) {
+      body.appendChild(el('section', { class: 'detail__block' }, [
+        el('h3', { class: 'detail__block-title', text: '📝 Notas' }),
+        el('p', { class: 'detail__notes', text: notes.text })
+      ]));
+    }
+
+    // Si su usuario o cuenta es un email: lo que depende de ese correo.
+    const email = C.emailIn(it.user || it.account || '');
+    if (email) {
+      const entry = C.emails(S.getState()).filter(function (m) { return m.email === email; })[0];
+      const n = entry ? entry.deps.length : 0;
+      body.appendChild(el('button', { type: 'button', class: 'btn detail__email', 'data-email': email,
+        text: '✉️ Todo lo de ' + email + (n ? ' (' + n + ')' : '') }));
+    }
+
+    // Enlazado y etiquetas.
+    const linked = S.getLinked(detailKind, it.id);
+    if (linked.length) {
+      body.appendChild(el('section', { class: 'detail__block' }, [
+        el('h3', { class: 'detail__block-title', text: '🔗 Enlazado con' }),
+        el('div', { class: 'detail__chips' }, linked.map(function (l) {
+          return el('button', { type: 'button', class: 'link-chip', 'data-detail-kind': l.kind, 'data-detail-id': l.item.id },
+                    [logoEl(l.item, 'xs'), el('span', { text: l.item.name })]);
+        }))
+      ]));
+    }
+    if (it.tags && it.tags.length) {
+      body.appendChild(el('div', { class: 'item__tags detail__tags' },
+        it.tags.map(function (t) { return el('span', { class: 'tag', text: '#' + t }); })));
+    }
+
+    // Lo que conviene apuntar y falta.
+    const missing = (KEY_FIELDS[detailKind] || []).filter(function (key) {
+      const v = it[key];
+      return v === null || v === undefined || v === '';
+    }).map(function (key) {
+      const f = kind.fields.filter(function (x) { return x.key === key; })[0];
+      return f ? lowerFirst(f.label.replace(/ \(€\)$/, '')) : key;
+    });
+    if (missing.length) {
+      body.appendChild(el('p', { class: 'detail__missing', text: 'Sin apuntar: ' + missing.join(', ') + '. Pulsa Editar para añadirlo.' }));
+    }
+
+    const dates = ['Apuntado el ' + U.formatDate(it.createdAt)];
+    if (it.updatedAt && it.updatedAt !== it.createdAt) dates.push('cambiado ' + relative(today, it.updatedAt));
+    if (it.reviewedAt) dates.push('revisado ' + relative(today, it.reviewedAt));
+    body.appendChild(el('p', { class: 'detail__dates', text: dates.join(' · ') }));
+  }
+
+  function openDetail(kindId, item, today) {
+    detailKind = kindId;
+    detailId = item.id;
+    renderDetail(today);
+    if (!els.detailModal.open) {
+      if (typeof els.detailModal.showModal === 'function') els.detailModal.showModal();
+      else els.detailModal.setAttribute('open', '');
+    }
+    els.detailBody.scrollTop = 0;
+  }
+
+  function closeDetail() {
+    if (els.detailModal.open) {
+      if (typeof els.detailModal.close === 'function') els.detailModal.close();
+      else els.detailModal.removeAttribute('open');
+    }
+  }
+
+  /** Tras editar (el formulario va encima), la ficha se pone al día o se cierra si se borró. */
+  function refreshDetail(today) {
+    if (els.detailModal.open) renderDetail(today);
+  }
+
+  function detailState() { return { kind: detailKind, id: detailId, open: els.detailModal.open }; }
+
   /* ── Revisión trimestral ──────────────────────────────────
      app.js lleva la cola y decide; aquí solo se pinta el elemento que
      toca y se abre o cierra el diálogo. ───────────────────── */
@@ -2160,6 +2434,7 @@ VD.ui = (function () {
     openImport: openImport, closeImport: closeImport, importResult: importResult,
     openReview: openReview, closeReview: closeReview, renderReviewItem: renderReviewItem,
     renderEmergency: renderEmergency,
+    openDetail: openDetail, closeDetail: closeDetail, refreshDetail: refreshDetail, detailState: detailState,
     toast: toast
   };
 })();

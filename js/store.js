@@ -26,6 +26,7 @@ VD.store = (function () {
   const MAX_TAG = 24;                // caracteres por etiqueta
   const THEMES = ['dark', 'light'];
   const DENSITIES = ['comfy', 'compact'];   // modo cómodo o compacto de las listas
+  const TILE_SIZES = ['grande', 'normal', 'pequeno'];   // tamaño del menú del Resumen
   const BACKUP_DAYS = [0, 7, 14, 30];   // 0 = no recordar
 
   let state = null;
@@ -138,6 +139,11 @@ VD.store = (function () {
         theme: THEMES.indexOf(s.theme) >= 0 ? s.theme : 'dark',
         accent: U.byId(U.ACCENTS, s.accent) ? s.accent : U.ACCENTS[0].id,
         density: DENSITIES.indexOf(s.density) >= 0 ? s.density : 'comfy',
+        tileSize: TILE_SIZES.indexOf(s.tileSize) >= 0 ? s.tileSize : 'normal',
+        // Tarjetas del Resumen plegadas con su botón ▾.
+        foldedCards: (Array.isArray(s.foldedCards) ? s.foldedCards : []).filter(function (id, i, all) {
+          return typeof id === 'string' && !!U.byId(U.HOME_CARDS, id) && all.indexOf(id) === i;
+        }),
         backupDays: BACKUP_DAYS.indexOf(Number(s.backupDays)) >= 0 ? Number(s.backupDays) : 14,
         lastExport: U.isValidKey(s.lastExport) ? s.lastExport : null,
         homeCards: cleanLayout(s.homeCards, U.HOME_CARDS),

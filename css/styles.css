@@ -888,6 +888,122 @@ details[open] > .settings__summary { margin-bottom: 0; }
   .em-table th, .em-table td { border: 1px solid #999; padding: 3pt 5pt; }
 }
 
+/* ── 11i. TARJETAS PLEGABLES DEL RESUMEN ───────────────────
+   Título · línea corta (solo plegada) · botón ▾ pequeño. Plegada,
+   la tarjeta se queda en una fila. ────────────────────────── */
+.card__head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); min-height: 28px; }
+.card__head .card__title { margin: 0; flex: none; }
+.card__peek {
+  display: none; flex: 1; min-width: 0; text-align: right;
+  font-size: var(--fs-sm); color: var(--text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.card__fold {
+  flex: none; margin-left: auto; display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text-muted); font-size: .8rem; line-height: 1;
+  transition: transform var(--dur) var(--ease);
+}
+.card__fold:hover { color: var(--text); border-color: var(--border-strong); }
+.card--folded .card__fold { transform: rotate(-90deg); }
+.card--folded .card__peek { display: block; }
+.card--folded .card__head { margin-bottom: 0; }
+.card--folded > :not(.card__head) { display: none !important; }
+.card--folded .card__peek + .card__fold { margin-left: 0; }
+
+/* ── 11j. TAMAÑO DEL MENÚ DEL RESUMEN ──────────────────────
+   Grande: una columna, letra y logos mayores (lo más claro). Pequeño:
+   solo icono y nombre, más por fila. Normal: lo de siempre. ── */
+.tiles[data-size="grande"] .tile { padding: var(--sp-4); column-gap: var(--sp-4); }
+.tiles[data-size="grande"] .tile__icon { width: 48px; height: 48px; border-radius: 13px; font-size: 1.5rem; }
+.tiles[data-size="grande"] .tile__label { font-size: var(--fs-lg); }
+.tiles[data-size="grande"] .tile__meta { font-size: var(--fs-md); }
+.tiles[data-size="pequeno"] .tile {
+  grid-template-columns: 1fr; grid-template-rows: auto auto; justify-items: center; text-align: center;
+  row-gap: 4px; padding: var(--sp-2) var(--sp-1);
+}
+.tiles[data-size="pequeno"] .tile__icon { grid-row: auto; width: 34px; height: 34px; font-size: 1.1rem; }
+.tiles[data-size="pequeno"] .tile__label { font-size: var(--fs-xs); line-height: 1.2; }
+.tiles[data-size="pequeno"] .tile__meta,
+.tiles[data-size="pequeno"] .tile__chevron { display: none; }
+@media (max-width: 639px) {
+  .tiles[data-size="grande"] { grid-template-columns: 1fr; }
+  .tiles[data-size="grande"] .tile { grid-template-columns: auto 1fr auto; }
+  .tiles[data-size="grande"] .tile__chevron { display: block; }
+  .tiles[data-size="pequeno"] { grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
+}
+@media (min-width: 640px) {
+  .tiles[data-size="grande"] { grid-template-columns: repeat(2, 1fr); }
+  .tiles[data-size="pequeno"] { grid-template-columns: repeat(4, 1fr); }
+}
+@media (min-width: 900px) {
+  .tiles[data-size="pequeno"] { grid-template-columns: repeat(8, 1fr); }
+}
+
+/* ── 11k. CUENTA ATRÁS DE LAS PRUEBAS GRATIS ───────────────
+   El número grande y debajo «días»: verde con margen, ámbar la
+   última semana, rojo los dos últimos días. ──────────────── */
+.countdown {
+  flex: none; display: grid; place-items: center; align-content: center;
+  min-width: 52px; height: 52px; padding: 0 6px; border-radius: 12px; line-height: 1;
+  color: var(--success); background: var(--success-soft); border: 2px solid currentColor;
+}
+.countdown--warn   { color: var(--warning); background: var(--warning-soft); }
+.countdown--danger { color: var(--danger);  background: var(--danger-soft); }
+.countdown__num { font-size: 1.45rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.countdown__unit { font-size: .62rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-top: 2px; }
+.countdown--sm { min-width: 46px; height: 46px; border-radius: 11px; }
+.countdown--sm .countdown__num { font-size: 1.25rem; }
+:root[data-density="compact"] .countdown--sm { min-width: 40px; height: 40px; }
+:root[data-density="compact"] .countdown--sm .countdown__num { font-size: 1.05rem; }
+
+/* ── 11l. FICHA DE DETALLE ─────────────────────────────────
+   Cada dato en su fila: etiqueta arriba, valor debajo (en el móvil se
+   lee mejor que en dos columnas). ─────────────────────────── */
+.detail__head { gap: var(--sp-3); justify-content: flex-start; }
+.detail__logo { flex: none; }
+.detail__heading { flex: 1; min-width: 0; }
+.detail__heading .modal__title { overflow-wrap: anywhere; }
+.detail__sub { color: var(--text-muted); font-size: var(--fs-sm); }
+.detail { display: grid; gap: var(--sp-4); }
+.detail__status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); }
+.detail__value { font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.detail__status-text { font-weight: 600; }
+.detail__list {
+  display: grid; margin: 0;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.detail__row { padding: var(--sp-2) var(--sp-3); }
+.detail__row + .detail__row { border-top: 1px solid var(--border); }
+.detail__label { font-size: var(--fs-xs); font-weight: 700; color: var(--text-faint); text-transform: uppercase; letter-spacing: .04em; }
+.detail__data { margin: 2px 0 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-md); }
+.detail__data a { color: var(--accent-text); font-weight: 600; overflow-wrap: anywhere; }
+.detail__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.detail__data--warn { color: var(--warning); font-weight: 700; }
+.detail__data--danger { color: var(--danger); font-weight: 700; }
+.copy-btn {
+  flex: none; padding: 4px 10px; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-text); border: 0;
+  font-size: var(--fs-xs); font-weight: 700;
+}
+.copy-btn:hover { background: var(--accent); color: var(--on-accent); }
+.detail__block-title { font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); margin-bottom: var(--sp-2); }
+.detail__notes {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-md); line-height: 1.5;
+  padding: var(--sp-3); background: var(--surface-2); border-radius: var(--radius-sm); border-left: 3px solid var(--accent);
+}
+.detail__chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.detail__chips .link-chip { gap: var(--sp-2); padding: 4px 12px 4px 5px; font-size: var(--fs-sm); font-weight: 600; }
+.detail__email { justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
+.detail__tags { margin-top: 0; }
+.detail__missing {
+  font-size: var(--fs-sm); color: var(--warning);
+  padding: var(--sp-2) var(--sp-3); background: var(--warning-soft); border-radius: var(--radius-sm);
+}
+.detail__dates { font-size: var(--fs-xs); color: var(--text-faint); }
+.item__has-notes { font-size: .8em; }
+
 /* ── 12. TOASTS ────────────────────────────────────────────── */
 .toast-stack {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 50;

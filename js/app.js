@@ -43,6 +43,7 @@ VD.app = (function () {
     // y los ajustes deciden qué tarjetas y secciones enseña.
     if (d.all || d.home || d.settings) UI.renderHome(today);
     if (d.all && view === 'emergency') UI.renderEmergency(today);
+    if (d.all) UI.refreshDetail(today);
   }
 
   function renderAll() {
@@ -104,9 +105,48 @@ VD.app = (function () {
 
   /* ── Formulario ───────────────────────────────────────────── */
 
+  /** Tocar un elemento abre su ficha de detalle; desde ahí, Editar. */
   function openItem(kindId, id) {
     const item = S.getItem(kindId, id);
-    if (item) UI.openForm(kindId, item);
+    if (item) UI.openDetail(kindId, item, today);
+  }
+
+  /** Copiar al portapapeles (usuario, cuenta, nº de serie…) desde la ficha. */
+  function copyText(text) {
+    const done = function () { UI.toast('Copiado: ' + text, { type: 'success', icon: '📋' }); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { copyFallback(text) ? done() : copyFailed(); });
+    } else if (copyFallback(text)) done();
+    else copyFailed();
+  }
+
+  /** Sin la API del portapapeles (http, navegadores viejos): el truco de siempre. */
+  function copyFallback(text) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    (UI.els.detailModal.open ? UI.els.detailModal : document.body).appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    area.remove();
+    return ok;
+  }
+
+  function copyFailed() {
+    UI.toast('No se ha podido copiar: mantén pulsado el texto para copiarlo.', { type: 'error', icon: '⚠️' });
+  }
+
+  /** ▾ de una tarjeta del Resumen: plegarla o desplegarla (se recuerda). */
+  function toggleCardFold(id) {
+    const folded = S.getSettings().foldedCards.slice();
+    const i = folded.indexOf(id);
+    if (i >= 0) folded.splice(i, 1);
+    else folded.push(id);
+    UI.focusAfterRender(['[data-card-fold="' + id + '"]']);
+    S.setSetting('foldedCards', folded);
   }
 
   function onFormSubmit(e) {
@@ -824,6 +864,7 @@ VD.app = (function () {
       const t = e.target.closest('[data-back], [data-view], [data-add], [data-migrate], [data-copy-done], ' +
                                  '[data-open-id], [data-tag-filter], [data-toggle-archived], [data-import-excel], ' +
                                  '[data-device-used], [data-device-charged], [data-trial-cal], [data-email], [data-review-kind], [data-pin], ' +
+                                 '[data-card-fold], [data-copy], [data-detail-kind], ' +
                                  '[data-accent], [data-layout-move], [data-rescue-download], [data-rescue-delete], ' +
                                  '.item[data-id], .event[data-id]');
       if (!t) return;
@@ -853,8 +894,13 @@ VD.app = (function () {
       else if (t.dataset.openId) openLinked(t.dataset.openKind, t.dataset.openId);
       else if (t.dataset.trialCal) trialCalendar(t.dataset.trialCal);
       else if (t.dataset.reviewKind) startReview(t.dataset.reviewKind);
+      else if (t.dataset.cardFold) toggleCardFold(t.dataset.cardFold);
+      else if (t.dataset.copy) copyText(t.dataset.copy);
+      else if (t.dataset.detailKind) openItem(t.dataset.detailKind, t.dataset.detailId);
       else if (t.dataset.email) {
         // Tus correos: todo lo que cuelga de ese email, con el buscador global.
+        UI.closeDetail();
+        if (view !== 'home') go('home', false);
         els.globalSearch.value = t.dataset.email;
         UI.renderGlobal(today);
         window.scrollTo(0, 0);
@@ -939,6 +985,20 @@ VD.app = (function () {
     els.itemModal.addEventListener('close', function () {
       UI.closeForm();
       if (review) reviewStep();
+      // Si venía de la ficha, la ficha enseña lo recién guardado (o se cierra si se borró).
+      UI.refreshDetail(today);
+    });
+
+    // Ficha de detalle: Editar abre el formulario encima.
+    els.btnDetailEdit.addEventListener('click', function () {
+      const st = UI.detailState();
+      const item = st.kind ? S.getItem(st.kind, st.id) : null;
+      if (item) UI.openForm(st.kind, item);
+    });
+    els.btnDetailClose.addEventListener('click', UI.closeDetail);
+    els.btnDetailDone.addEventListener('click', UI.closeDetail);
+    els.detailModal.addEventListener('click', function (e) {
+      if (e.target === els.detailModal) UI.closeDetail();   // el fondo oscuro
     });
 
     // Revisión trimestral
@@ -968,6 +1028,7 @@ VD.app = (function () {
 
     els.setTheme.addEventListener('change', function () { S.setSetting('theme', els.setTheme.value); });
     els.setDensity.addEventListener('change', function () { S.setSetting('density', els.setDensity.value); });
+    els.setTileSize.addEventListener('change', function () { S.setSetting('tileSize', els.setTileSize.value); });
     els.setBackup.addEventListener('change', function () { S.setSetting('backupDays', Number(els.setBackup.value)); });
     els.btnExportJson.addEventListener('click', exportJson);
     els.btnExportCsv.addEventListener('click', exportCsv);
@@ -1020,7 +1081,8 @@ VD.app = (function () {
   function busy() {
     const els = UI.els;
     const lockTyping = !els.lockScreen.hidden && !!els.lockInput.value;
-    return els.itemModal.open || els.pwModal.open || els.importModal.open || els.reviewModal.open || lockTyping;
+    return els.itemModal.open || els.pwModal.open || els.importModal.open || els.reviewModal.open ||
+           els.detailModal.open || lockTyping;
   }
 
   function safeReload() {

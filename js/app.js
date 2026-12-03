@@ -33,7 +33,8 @@ VD.app = (function () {
     Object.keys(dirty).forEach(function (k) { delete dirty[k]; });
 
     if (d.all || d.settings) {
-      UI.applyTheme(S.getSettings().theme, S.getSettings().accent, S.getSettings().density);
+      const st = S.getSettings();
+      UI.applyTheme(st.theme, st.accent, st.density, st.discreet);
       UI.renderSettings(today);
     }
     U.KINDS.forEach(function (k) {
@@ -42,7 +43,7 @@ VD.app = (function () {
     // El resumen lo cruza todo: cualquier cambio en los datos le afecta,
     // y los ajustes deciden qué tarjetas y secciones enseña.
     if (d.all || d.home || d.settings) UI.renderHome(today);
-    if (d.all && view === 'emergency') UI.renderEmergency(today);
+    if (d.all || d.settings) renderPage();
     if (d.all) UI.refreshDetail(today);
   }
 
@@ -94,7 +95,121 @@ VD.app = (function () {
       else history.replaceState(null, '', url);
     }
     if (view === 'settings') UI.renderBuildInfo();
+    renderPage();
+  }
+
+  /** Las páginas para imprimir se pintan al entrar y al cambiar los datos. */
+  function renderPage() {
     if (view === 'emergency') UI.renderEmergency(today);
+    else if (view === 'lost') UI.renderLost(today);
+    else if (view === 'legacy') UI.renderLegacy(today);
+    else if (view === 'emailmove') UI.renderEmailMove(today);
+    else if (view === 'discover') UI.renderDiscover();
+  }
+
+  /* ── Cambio de correo ─────────────────────────────────────── */
+
+  function setEmailMove(from, to) {
+    S.setSetting('emailMove', { from: from, to: to });
+  }
+
+  /** «📨 Cambiar este correo» desde la ficha: empieza (o sigue) el cambio de ese correo. */
+  function startEmailMove(email) {
+    const mv = S.getSettings().emailMove;
+    UI.closeDetail();
+    setEmailMove(email, mv.from === email ? mv.to : '');
+    go('emailmove', true);
+  }
+
+  /** «✓ Pasada»: cambia el correo antiguo por el nuevo en ese elemento, con Deshacer. */
+  function moveItem(key) {
+    const p = key.split(':');
+    const mv = S.getSettings().emailMove;
+    const item = S.getItem(p[0], p[1]);
+    const field = p[0] === 'accounts' ? 'user' : 'account';
+    if (!item || !mv.from || !mv.to) return;
+    const before = item[field] || '';
+    const re = new RegExp(mv.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig');
+    const after = before.replace(re, mv.to);
+    if (after === before) return;
+    const patch = { id: item.id };
+    patch[field] = after;
+    S.saveItem(p[0], patch);
+    UI.toast('«' + item.name + '» pasada a ' + mv.to + '.', {
+      type: 'success', icon: '📨',
+      action: { label: 'Deshacer', onClick: function () { const back = { id: item.id }; back[field] = before; S.saveItem(p[0], back); } }
+    });
+  }
+
+  /* ── ¿Tienes cuenta en…? ──────────────────────────────────── */
+
+  function discoverYes(i) {
+    const d = U.DISCOVER[i];
+    if (!d) return;
+    const saved = S.saveItem('accounts', { name: d.name, category: d.category, url: d.url, status: 'uso' });
+    if (!saved) return;
+    UI.toast('«' + d.name + '» apuntada. Completa su usuario y la verificación.', {
+      type: 'success', icon: '🔑', duration: 7000,
+      action: { label: 'Completar', onClick: function () { UI.openForm('accounts', S.getItem('accounts', saved.id)); } }
+    });
+  }
+
+  function discoverSkip(i, add) {
+    const d = U.DISCOVER[i];
+    if (!d) return;
+    const list = S.getSettings().discoverSkip.filter(function (n) { return n !== d.name; });
+    if (add) list.push(d.name);
+    S.setSetting('discoverSkip', list);
+  }
+
+  /** «🔑 He cambiado la contraseña hoy» (solo la fecha), con Deshacer. */
+  function passwordToday(id) {
+    const acc = S.getItem('accounts', id);
+    if (!acc) return;
+    const before = acc.pwChanged;
+    S.saveItem('accounts', { id: id, pwChanged: today });
+    UI.toast('«' + acc.name + '»: contraseña cambiada hoy.', {
+      type: 'success', icon: '🔑',
+      action: { label: 'Deshacer', onClick: function () { S.saveItem('accounts', { id: id, pwChanged: before }); } }
+    });
+  }
+
+  /** «¿La usas?»: apunta la respuesta de este mes, con Deshacer. */
+  function answerUsage(value) {
+    const p = value.split(':');
+    const sub = S.getItem('subs', p[0]);
+    if (!sub) return;
+    const month = today.slice(0, 7);
+    const before = (sub.usage || {})[month] || null;
+    S.setUsage('subs', sub.id, month, p[1]);
+    const streak = VD.calc.unusedStreak(S.getItem('subs', sub.id), month);
+    UI.toast(p[1] === 'si' ? '«' + sub.name + '»: la usas. ✓'
+             : streak >= 2 ? '«' + sub.name + '»: ' + streak + ' meses sin usarla. ¿Darte de baja?'
+             : '«' + sub.name + '»: este mes no la has usado.', {
+      icon: p[1] === 'si' ? '👍' : '💤',
+      action: { label: 'Deshacer', onClick: function () { S.setUsage('subs', sub.id, month, before); } }
+    });
+  }
+
+  /** Tareas de la tarjeta Salud digital que no abren un elemento. */
+  function healthAction(action) {
+    if (action === 'add-accounts') UI.openForm('accounts', null);
+    else if (action === 'add-copies') UI.openForm('copies', null);
+    else if (action === 'review') startReview();
+    else if (action === 'backup') {
+      // Igual que en Ajustes: en el móvil, al menú Compartir (Drive); en el ordenador, descarga.
+      const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      if (touch) shareBackup(); else exportJson();
+    }
+  }
+
+  /** Franja «Hoy»: lleva a la tarjeta (desplegándola si estaba plegada). */
+  function scrollToCard(id) {
+    const card = document.getElementById(id);
+    if (!card || card.hidden) return;
+    const key = id.replace(/Card$/, '');
+    if (S.getSettings().foldedCards.indexOf(key) >= 0) toggleCardFold(key);
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /** ‹ de cada sección: vuelve al Resumen. */
@@ -155,6 +270,7 @@ VD.app = (function () {
     if (!read) return;
 
     const isNew = !read.data.id;
+    read.data.editedAt = today;   // para la marca «Editado» de esta semana
     const saved = S.saveItem(read.kind, read.data);
     if (!saved) {
       UI.toast('No se ha podido guardar: revisa los datos.', { type: 'error', icon: '⚠️' });
@@ -279,7 +395,10 @@ VD.app = (function () {
     if (d.side === 'left') toggleArchived(d.kind, d.id);
     else if (d.kind === 'subs') toggleActive(d.id);
     else if (d.kind === 'copies') markCopyDone(d.id);
-    else if (d.kind === 'devices') markDeviceToday(d.id, 'lastUsed');
+    else if (d.kind === 'devices') {
+      // Lo que se siga de él: el uso o, si solo se sigue la carga, la carga.
+      markDeviceToday(d.id, VD.calc.deviceTrack(item).use ? 'lastUsed' : 'lastCharged');
+    }
     else if (MOVES[d.kind]) toggleMigrated(d.kind, d.id);
   }
 
@@ -865,6 +984,9 @@ VD.app = (function () {
                                  '[data-open-id], [data-tag-filter], [data-toggle-archived], [data-import-excel], ' +
                                  '[data-device-used], [data-device-charged], [data-trial-cal], [data-email], [data-review-kind], [data-pin], ' +
                                  '[data-card-fold], [data-copy], [data-detail-kind], ' +
+                                 '[data-usage], [data-health-action], [data-scroll-to], [data-print], ' +
+                                 '[data-move-item], [data-move-from], [data-move-reset], [data-pw-today], [data-dock-search], ' +
+                                 '[data-discover-yes], [data-discover-no], [data-discover-undo], [data-discover-toggle], ' +
                                  '[data-accent], [data-layout-move], [data-rescue-download], [data-rescue-delete], ' +
                                  '.item[data-id], .event[data-id]');
       if (!t) return;
@@ -895,6 +1017,25 @@ VD.app = (function () {
       else if (t.dataset.trialCal) trialCalendar(t.dataset.trialCal);
       else if (t.dataset.reviewKind) startReview(t.dataset.reviewKind);
       else if (t.dataset.cardFold) toggleCardFold(t.dataset.cardFold);
+      else if (t.dataset.usage) answerUsage(t.dataset.usage);
+      else if (t.dataset.healthAction) healthAction(t.dataset.healthAction);
+      else if (t.dataset.scrollTo) scrollToCard(t.dataset.scrollTo);
+      else if (t.hasAttribute('data-print')) window.print();
+      else if (t.dataset.moveItem) moveItem(t.dataset.moveItem);
+      else if (t.dataset.moveFrom) startEmailMove(t.dataset.moveFrom);
+      else if (t.hasAttribute('data-move-reset')) {
+        setEmailMove('', '');
+        UI.toast('Cambio de correo terminado.', { icon: '📨' });
+      }
+      else if (t.dataset.pwToday) passwordToday(t.dataset.pwToday);
+      else if (t.hasAttribute('data-dock-search')) {
+        go('home', false);
+        els.globalSearch.focus();
+      }
+      else if (t.dataset.discoverYes) discoverYes(Number(t.dataset.discoverYes));
+      else if (t.dataset.discoverNo) discoverSkip(Number(t.dataset.discoverNo), true);
+      else if (t.dataset.discoverUndo) discoverSkip(Number(t.dataset.discoverUndo), false);
+      else if (t.hasAttribute('data-discover-toggle')) { UI.toggleSkipped(); UI.renderDiscover(); }
       else if (t.dataset.copy) copyText(t.dataset.copy);
       else if (t.dataset.detailKind) openItem(t.dataset.detailKind, t.dataset.detailId);
       else if (t.dataset.email) {
@@ -917,7 +1058,7 @@ VD.app = (function () {
     window.addEventListener('popstate', function () {
       view = UI.showView(location.hash.slice(1) || 'home');
       if (view === 'settings') UI.renderBuildInfo();
-      if (view === 'emergency') UI.renderEmergency(today);
+      renderPage();
     });
 
     U.KINDS.forEach(function (k) {
@@ -1029,6 +1170,55 @@ VD.app = (function () {
     els.setTheme.addEventListener('change', function () { S.setSetting('theme', els.setTheme.value); });
     els.setDensity.addEventListener('change', function () { S.setSetting('density', els.setDensity.value); });
     els.setTileSize.addEventListener('change', function () { S.setSetting('tileSize', els.setTileSize.value); });
+    els.setDiscreet.addEventListener('change', function () { S.setSetting('discreet', els.setDiscreet.value); });
+    els.setTodayStrip.addEventListener('change', function () { S.setSetting('todayStrip', els.setTodayStrip.checked); });
+    // Legado: se guarda al salir del campo (no a cada letra: el saneado recorta espacios).
+    els.legacyContact.addEventListener('change', function () { S.setSetting('legacyContact', els.legacyContact.value); });
+    els.legacyNote.addEventListener('change', function () { S.setSetting('legacyNote', els.legacyNote.value); });
+
+    // Agrupar las listas y accesos de la barra inferior (se crean al pintar).
+    document.addEventListener('change', function (e) {
+      const t = e.target;
+      if (t.dataset.groupBy) {
+        const g = Object.assign({}, S.getSettings().groupBy);
+        g[t.dataset.groupBy] = t.value;
+        S.setSetting('groupBy', g);
+        dirty[t.dataset.groupBy] = true;
+        scheduleFlush();
+      } else if (t.dataset.dockPick !== undefined) {
+        const d = S.getSettings().dock;
+        const items = d.items.slice();
+        items[Number(t.dataset.dockPick)] = t.value;
+        UI.focusAfterRender(['[data-dock-pick="' + t.dataset.dockPick + '"]']);
+        S.setSetting('dock', { on: d.on, items: items });
+      }
+    });
+    els.setDock.addEventListener('change', function () {
+      S.setSetting('dock', { on: els.setDock.value === 'on', items: S.getSettings().dock.items });
+    });
+    els.moveFrom.addEventListener('change', function () {
+      const mv = S.getSettings().emailMove;
+      setEmailMove(els.moveFrom.value, els.moveFrom.value === mv.from ? mv.to : '');
+    });
+    els.moveTo.addEventListener('change', function () { setEmailMove(S.getSettings().emailMove.from, els.moveTo.value); });
+
+    // Arrastrar en Ajustes → Resumen: ui.js avisa con el orden nuevo.
+    document.addEventListener('vd:layout-order', function (e) {
+      const list = e.detail.list;
+      if (list !== 'homeCards' && list !== 'homeSections') return;
+      S.setSetting(list, { order: e.detail.order, hidden: S.getSettings()[list].hidden });
+    });
+
+    // 👁 del modo discreto.
+    els.btnReveal.addEventListener('click', function () { UI.setReveal(!UI.isRevealed()); });
+
+    // Tema automático: si el móvil cambia de claro a oscuro, la app también.
+    if (window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: light)');
+      const onScheme = function () { if (S.getState() && S.getSettings().theme === 'auto') { dirty.settings = true; scheduleFlush(); } };
+      if (mq.addEventListener) mq.addEventListener('change', onScheme);
+      else if (mq.addListener) mq.addListener(onScheme);
+    }
     els.setBackup.addEventListener('change', function () { S.setSetting('backupDays', Number(els.setBackup.value)); });
     els.btnExportJson.addEventListener('click', exportJson);
     els.btnExportCsv.addEventListener('click', exportCsv);
@@ -1044,7 +1234,8 @@ VD.app = (function () {
     //     a medias, se hace ahora;
     //   · si ha cambiado el día, se recalculan los "en 3 días" y los cobros.
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) { hiddenAt = Date.now(); return; }
+      // Al salir de la app, lo que enseñaste con 👁 vuelve a difuminarse.
+      if (document.hidden) { hiddenAt = Date.now(); UI.setReveal(false); return; }
       if (S.isEncrypted() && hiddenAt && Date.now() - hiddenAt > AUTOLOCK_MIN * 60000) {
         safeReload();
         return;

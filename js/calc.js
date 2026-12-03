@@ -218,6 +218,16 @@ VD.calc = (function () {
                  text: l.expires < today ? 'Caducó la licencia' : 'Caduca la licencia' });
     });
 
+    // Documentos: con 3 meses de margen (las citas para renovar tardan),
+    // y los caducados hasta un mes después.
+    const docsUntil = U.addDaysKey(today, Math.max(days, DOC_DAYS));
+    state.docs.forEach(function (doc) {
+      if (!doc.expires || doc.expires > docsUntil || doc.expires < U.addDaysKey(today, -30)) return;
+      const n = U.daysBetween(today, doc.expires);
+      out.push({ date: doc.expires, kind: 'docs', item: doc, overdue: n < 0, soon: n <= 30,
+                 text: n < 0 ? 'Caducó: renuévalo' : 'Caduca: pide cita para renovarlo' });
+    });
+
     state.devices.forEach(function (d) {
       if (!d.warrantyUntil || d.warrantyUntil < today || d.warrantyUntil > until) return;
       if (d.status === 'vendido') return;
@@ -231,16 +241,24 @@ VD.calc = (function () {
    * Cuentas sin verificación en dos pasos; las importantes, primero. Las
    * borradas no cuentan; las que vas a borrar sí, porque aún existen.
    */
-  function security(state) {
+  function security(state, today) {
     state = live(state);
+    today = today || U.todayKey();
     const alive = state.accounts.filter(function (a) { return a.status !== 'borrada'; });
     const without = alive.filter(function (a) { return a.twofa === 'no'; });
+    const yearAgo = U.addDaysKey(today, -PW_DAYS);
     return {
       total: alive.length,
       without: without.length,
-      important: without.filter(function (a) { return a.important; })
+      important: without.filter(function (a) { return a.important; }),
+      // Importantes con la contraseña cambiada hace más de un año (solo si apuntaste la fecha).
+      stalePw: alive.filter(function (a) { return a.important && a.pwChanged && a.pwChanged < yearAgo; })
+        .sort(function (a, b) { return a.pwChanged < b.pwChanged ? -1 : 1; })
     };
   }
+
+  const PW_DAYS = 365;   // contraseña de una cuenta importante: un año
+  const DOC_DAYS = 90;   // documentos: avisar 3 meses antes
 
   /* ── Copias de seguridad ──────────────────────────────────
      Cada copia tiene una frecuencia y la fecha de la última vez. Toca
@@ -287,14 +305,29 @@ VD.calc = (function () {
   const IDLE_DAYS = 182;     // seis meses sin usarlo: ¿lo guardas, lo vendes?
 
   /**
+   * Qué se sigue de un dispositivo: { use, charge }. Lo elegido en
+   * «Seguimiento de uso y carga»; en Automático, lo que toca a su tipo
+   * (U.DEVICE_TRACK_AUTO), más la carga si le pusiste aviso de carga.
+   */
+  function deviceTrack(d) {
+    let mode = d.track && d.track !== 'auto' ? d.track : (U.DEVICE_TRACK_AUTO[d.category] || 'no');
+    if ((!d.track || d.track === 'auto') && d.chargeEvery && d.chargeEvery !== 'no') {
+      mode = mode === 'uso' || mode === 'ambos' ? 'ambos' : 'carga';
+    }
+    return { use: mode === 'ambos' || mode === 'uso', charge: mode === 'ambos' || mode === 'carga' };
+  }
+
+  /**
    * { charge: 'none' | 'never' | 'late' | 'soon' | 'ok', due, days, idle, idleDays }
-   * `days` = días hasta que toque cargar (negativos si ya tocó).
+   * `days` = días hasta que toque cargar (negativos si ya tocó). Lo que no
+   * se sigue (deviceTrack) no avisa: ni carga ni «sin usar».
    */
   function deviceStatus(d, today) {
     const out = { charge: 'none', due: null, days: null, idle: false, idleDays: null };
     if (d.status === 'vendido' || d.status === 'roto') return out;
+    const track = deviceTrack(d);
 
-    const freq = U.byId(U.CHARGE_FREQ, d.chargeEvery);
+    const freq = track.charge ? U.byId(U.CHARGE_FREQ, d.chargeEvery) : null;
     if (freq && freq.days) {
       if (!d.lastCharged) out.charge = 'never';
       else {
@@ -303,7 +336,7 @@ VD.calc = (function () {
         out.charge = out.days < 0 ? 'late' : out.days <= SOON_DAYS ? 'soon' : 'ok';
       }
     }
-    if (d.lastUsed) {
+    if (track.use && d.lastUsed) {
       out.idleDays = U.daysBetween(d.lastUsed, today);
       out.idle = out.idleDays > IDLE_DAYS;
     }
@@ -396,6 +429,27 @@ VD.calc = (function () {
       .sort(function (a, b) { return b.deps.length - a.deps.length || a.email.localeCompare(b.email); });
   }
 
+  /* ── Cambio de correo ─────────────────────────────────────
+     Lo que usa un email: el usuario de las cuentas y la cuenta asociada
+     de suscripciones, apps, programas y licencias. ─────────── */
+
+  const EMAIL_FIELDS = { accounts: 'user', subs: 'account', apps: 'account', programs: 'account', licenses: 'account' };
+
+  function emailUsers(state, email) {
+    email = String(email || '').trim().toLowerCase();
+    if (!email) return [];
+    const L = live(state);
+    const out = [];
+    Object.keys(EMAIL_FIELDS).forEach(function (kindId) {
+      const field = EMAIL_FIELDS[kindId];
+      L[kindId].forEach(function (it) {
+        if (kindId === 'accounts' && it.status === 'borrada') return;
+        if (String(it[field] || '').toLowerCase().indexOf(email) >= 0) out.push({ kind: kindId, item: it, field: field });
+      });
+    });
+    return out;
+  }
+
   /* ── Revisión trimestral ──────────────────────────────────
      Lo que lleva más de REVIEW_DAYS sin tocarse ni revisarse: ¿sigue
      igual, lo editas o lo archivas? Lo ya cerrado (cuentas borradas,
@@ -422,6 +476,151 @@ VD.calc = (function () {
     });
     // Lo más olvidado primero.
     return out.sort(function (a, b) { return a.last < b.last ? -1 : a.last > b.last ? 1 : 0; });
+  }
+
+  /* ── ¿La usas? ────────────────────────────────────────────
+     Una respuesta al mes por suscripción activa (item.usage). Dos meses
+     seguidos con «no» = sugerencia de baja, con lo que ahorrarías. ── */
+
+  function prevMonth(month) {
+    const p = month.split('-').map(Number);
+    const d = new Date(p[0], p[1] - 2, 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  }
+
+  /** Meses seguidos sin usarla, contando desde este mes (o el anterior si este aún no se ha contestado). */
+  function unusedStreak(sub, month) {
+    const usage = sub.usage || {};
+    let m = usage[month] ? month : prevMonth(month);
+    let n = 0;
+    while (usage[m] === 'no' && n < 24) { n++; m = prevMonth(m); }
+    return n;
+  }
+
+  function usage(state, today) {
+    state = live(state);
+    const month = today.slice(0, 7);
+    const subs = state.subs.filter(function (s) { return s.active; });
+    const pending = subs.filter(function (s) { return !(s.usage || {})[month]; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }); });
+    const idle = subs.map(function (s) { return { item: s, months: unusedStreak(s, month), yearly: monthly(s) * 12 }; })
+      .filter(function (x) { return x.months >= 2; })
+      .sort(function (a, b) { return b.yearly - a.yearly; });
+    return { month: month, pending: pending, idle: idle, total: subs.length,
+             saving: idle.reduce(function (t, x) { return t + x.yearly; }, 0) };
+  }
+
+  /* ── Salud digital ────────────────────────────────────────
+     Una nota de 0 a 100 hecha de seis partes con su peso. Solo cuentan
+     las partes que aplican (sin cuentas, no hay verificación que medir).
+     Cada cosa pendiente es una tarea con los puntos que sumaría. ───── */
+
+  function health(state, today, settings) {
+    const L = live(state);
+    const parts = [];
+    const tasks = [];
+    const alive = L.accounts.filter(function (a) { return a.status !== 'borrada'; });
+    const items = U.KINDS.reduce(function (n, k) { return n + L[k.id].length; }, 0);
+    if (!items) return null;
+
+    // 1. Verificación en dos pasos (las importantes valen doble).
+    if (alive.length) {
+      const w = function (a) { return a.important ? 2 : 1; };
+      const total = alive.reduce(function (t, a) { return t + w(a); }, 0);
+      const ok = alive.filter(function (a) { return a.twofa !== 'no'; }).reduce(function (t, a) { return t + w(a); }, 0);
+      parts.push({ id: 'twofa', name: 'Verificación', weight: 30, value: ok / total });
+      alive.filter(function (a) { return a.twofa === 'no'; }).forEach(function (a) {
+        tasks.push({ part: 'twofa', share: w(a) / total, kind: 'accounts', item: a,
+                     text: 'Activa la verificación en dos pasos en ' + a.name });
+      });
+    }
+
+    // 2. Cómo recuperar las cuentas importantes.
+    const important = alive.filter(function (a) { return a.important; });
+    if (important.length) {
+      const ok = important.filter(function (a) { return a.recovery; }).length;
+      parts.push({ id: 'recovery', name: 'Recuperación', weight: 10, value: ok / important.length });
+      important.filter(function (a) { return !a.recovery; }).forEach(function (a) {
+        tasks.push({ part: 'recovery', share: 1 / important.length, kind: 'accounts', item: a,
+                     text: 'Apunta cómo recuperar ' + a.name });
+      });
+    }
+
+    // 3. Correos: su cuenta apuntada (30 %), con verificación (50 %) y recuperación (20 %).
+    const mails = emails(state);
+    if (mails.length) {
+      let sum = 0;
+      mails.forEach(function (m) {
+        const self = m.self;
+        sum += (self ? 0.3 : 0) + (self && self.twofa !== 'no' ? 0.5 : 0) + (self && self.recovery ? 0.2 : 0);
+        if (!self) tasks.push({ part: 'emails', share: 1 / mails.length, action: 'add-accounts',
+                                text: 'Apunta la cuenta de tu correo ' + m.email });
+        else {
+          if (self.twofa === 'no') tasks.push({ part: 'emails', share: 0.5 / mails.length, kind: 'accounts', item: self,
+                                                text: 'Protege tu correo ' + m.email + ' con verificación en dos pasos' });
+          if (!self.recovery) tasks.push({ part: 'emails', share: 0.2 / mails.length, kind: 'accounts', item: self,
+                                           text: 'Apunta cómo recuperar tu correo ' + m.email });
+        }
+      });
+      parts.push({ id: 'emails', name: 'Correos', weight: 20, value: sum / mails.length });
+    }
+
+    // 4. Copias de seguridad al día (sin ninguna apuntada, 0: es lo primero).
+    if (L.copies.length) {
+      const st = L.copies.map(function (c) { return { item: c, s: copyStatus(c, today) }; });
+      const ok = st.filter(function (x) { return x.s.state === 'ok' || x.s.state === 'soon'; }).length;
+      parts.push({ id: 'copies', name: 'Copias', weight: 20, value: ok / st.length });
+      st.filter(function (x) { return x.s.state === 'late' || x.s.state === 'never'; }).forEach(function (x) {
+        tasks.push({ part: 'copies', share: 1 / st.length, kind: 'copies', item: x.item,
+                     text: (x.item.method === 'auto' ? 'Comprueba la copia «' : 'Haz la copia «') + x.item.name + '»' });
+      });
+    } else {
+      parts.push({ id: 'copies', name: 'Copias', weight: 20, value: 0 });
+      tasks.push({ part: 'copies', share: 1, action: 'add-copies', text: 'Apunta tus copias de seguridad (fotos, móvil, documentos)' });
+    }
+
+    // 5. Copia de los datos de esta app.
+    const last = settings && settings.lastExport;
+    const days = last ? U.daysBetween(last, today) : null;
+    parts.push({ id: 'export', name: 'Copia de la app', weight: 10, value: days === null ? 0 : days <= 30 ? 1 : days <= 60 ? 0.5 : 0 });
+    if (days === null || days > 30) tasks.push({ part: 'export', share: 1, action: 'backup', text: 'Guarda una copia de los datos de esta app' });
+
+    // 6. Revisión trimestral al día.
+    const queue = reviewQueue(state, today).length;
+    parts.push({ id: 'review', name: 'Revisión', weight: 10, value: 1 - queue / items });
+    if (queue) tasks.push({ part: 'review', share: queue / items, action: 'review',
+                            text: 'Revisa ' + queue + (queue === 1 ? ' cosa' : ' cosas') + ' sin tocar en 3 meses' });
+
+    const totalW = parts.reduce(function (t, p) { return t + p.weight; }, 0);
+    const score = Math.round(parts.reduce(function (t, p) { return t + p.weight * p.value; }, 0) / totalW * 100);
+    const weightOf = {};
+    parts.forEach(function (p) { weightOf[p.id] = p.weight; });
+    tasks.forEach(function (t) { t.gain = Math.max(1, Math.round(weightOf[t.part] * t.share / totalW * 100)); });
+    tasks.sort(function (a, b) { return b.gain - a.gain; });
+    return { score: score, parts: parts, tasks: tasks };
+  }
+
+  /* ── ¿Y si pierdo el móvil? ───────────────────────────────
+     Qué depende del teléfono: verificación por SMS (llega a tu número:
+     se recupera con un duplicado de la SIM), por app autenticadora (vive
+     en el móvil: hacen falta los códigos de respaldo) y la recuperación
+     que pasa por el móvil. ─────────────────────────────────── */
+
+  const PHONE_RE = /m[oó]vil|tel[eé]fono|sms|n[uú]mero|whatsapp/i;
+
+  function phoneRisk(state) {
+    const L = live(state);
+    const alive = L.accounts.filter(function (a) { return a.status !== 'borrada'; });
+    const byName = function (a, b) { return (b.important - a.important) || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }); };
+    return {
+      sms: alive.filter(function (a) { return a.twofa === 'sms'; }).sort(byName),
+      app: alive.filter(function (a) { return a.twofa === 'app'; }).sort(byName),
+      recovery: alive.filter(function (a) { return a.twofa !== 'sms' && a.twofa !== 'app' && PHONE_RE.test(a.recovery || ''); }).sort(byName),
+      banks: alive.filter(function (a) { return a.category === 'banca'; }).sort(byName),
+      phones: L.devices.filter(function (d) { return d.category === 'movil' && d.status !== 'vendido' && d.status !== 'roto'; }),
+      authApps: L.apps.filter(function (a) { return /autentica|authenticator|2fa|authy/i.test(a.name + ' ' + (a.transfer || '')); }),
+      mails: emails(state)
+    };
   }
 
   /** Cuentas que quieres borrar y las que ya borraste. */
@@ -457,9 +656,11 @@ VD.calc = (function () {
     myAmount: myAmount, monthly: monthly, nextCharge: nextCharge, nextExpiry: nextExpiry,
     totals: totals, upcoming: upcoming, security: security, cleanup: cleanup, migration: migration,
     copyStatus: copyStatus, copies: copies, live: live,
-    deviceStatus: deviceStatus, deviceCare: deviceCare, IDLE_DAYS: IDLE_DAYS,
+    deviceStatus: deviceStatus, deviceCare: deviceCare, deviceTrack: deviceTrack, IDLE_DAYS: IDLE_DAYS,
     inTrial: inTrial, trialDays: trialDays, trials: trials,
     stored: stored, emails: emails, emailIn: emailIn,
-    reviewQueue: reviewQueue, lastTouch: lastTouch, REVIEW_DAYS: REVIEW_DAYS
+    reviewQueue: reviewQueue, lastTouch: lastTouch, REVIEW_DAYS: REVIEW_DAYS,
+    usage: usage, unusedStreak: unusedStreak, prevMonth: prevMonth, health: health, phoneRisk: phoneRisk,
+    emailUsers: emailUsers, PW_DAYS: PW_DAYS, DOC_DAYS: DOC_DAYS
   };
 })();

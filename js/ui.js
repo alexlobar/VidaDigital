@@ -14,7 +14,9 @@ VD.ui = (function () {
   const $ = U.$;
   const el = U.createEl;
 
-  const VIEWS = ['home', 'subs', 'accounts', 'apps', 'programs', 'devices', 'licenses', 'copies', 'webs', 'settings', 'emergency'];
+  const VIEWS = ['home', 'subs', 'accounts', 'apps', 'programs', 'devices', 'licenses', 'docs', 'copies', 'webs', 'settings',
+                 'emergency', 'lost', 'legacy', 'emailmove', 'discover'];
+  const PAGE_VIEWS = ['settings', 'emergency', 'lost', 'legacy', 'emailmove', 'discover'];   // sin botón + flotante
 
   /* Las dos listas de cambio de equipo: misma lógica, distinto texto. */
   const MIGRATIONS = {
@@ -74,7 +76,11 @@ VD.ui = (function () {
       'btnDetailClose', 'btnDetailDone', 'btnDetailEdit',
       'reviewModal', 'reviewProgress', 'reviewItem',
       'btnReviewClose', 'btnReviewSkip', 'btnReviewArchive', 'btnReviewEdit', 'btnReviewOk',
-      'reviewKinds', 'emergencyBody', 'btnPrint'
+      'reviewKinds', 'emergencyBody', 'btnPrint',
+      'btnReveal', 'todayStrip', 'healthCard', 'healthScore', 'healthLabel', 'healthParts', 'healthTasks',
+      'usageCard', 'usageLine', 'usageIdle', 'usageList', 'setDiscreet', 'setTodayStrip',
+      'lostBody', 'legacyBody', 'legacyContact', 'legacyNote',
+      'dock', 'dockPicks', 'setDock', 'moveFrom', 'moveTo', 'moveBody', 'discoverBody', 'discoverCount'
     ];
     // Todas las listas comparten estructura: sus ids salen del catálogo.
     U.KINDS.forEach(function (k) {
@@ -142,6 +148,7 @@ VD.ui = (function () {
     initSwipe();
     buildFolds();
     buildCardFolds();
+    initLayoutDrag();
   }
 
   /* ── Plegar las tarjetas del Resumen ──────────────────────
@@ -227,15 +234,18 @@ VD.ui = (function () {
     const every = { 0: 'sin recordatorio', 7: 'aviso cada semana', 14: 'aviso cada 2 semanas', 30: 'aviso cada mes' }[s.backupDays];
     const standalone = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
     return {
-      apariencia: [s.theme === 'light' ? 'Tema claro' : 'Tema oscuro', accent ? accent.name : '',
+      apariencia: [{ auto: 'Tema automático', light: 'Tema claro', dark: 'Tema oscuro' }[s.theme], accent ? accent.name : '',
                    { grande: 'menú grande', normal: 'menú normal', pequeno: 'menú pequeño' }[s.tileSize],
-                   s.density === 'compact' ? 'listas compactas' : 'listas cómodas'].filter(Boolean).join(' · '),
+                   s.density === 'compact' ? 'listas compactas' : 'listas cómodas',
+                   s.discreet === 'on' ? 'modo discreto' : ''].filter(Boolean).join(' · '),
       resumen: count(s.homeSections, U.KINDS.length) + ' de ' + U.KINDS.length + ' secciones · ' +
-               count(s.homeCards, U.HOME_CARDS.length) + ' de ' + U.HOME_CARDS.length + ' tarjetas',
+               count(s.homeCards, U.HOME_CARDS.length) + ' de ' + U.HOME_CARDS.length + ' tarjetas' +
+               (s.todayStrip ? ' · franja Hoy' : ''),
       contrasena: !S.cryptoAvailable() ? 'No disponible en este navegador'
                 : enc ? '🔒 Activada: datos y copias cifrados' : 'Sin contraseña: tus datos no van cifrados',
       emergencia: mails || important
-        ? [mails ? mails + (mails === 1 ? ' correo' : ' correos') : '',
+        ? ['Emergencia, móvil perdido y legado',
+           mails ? mails + (mails === 1 ? ' correo' : ' correos') : '',
            important ? important + (important === 1 ? ' cuenta importante' : ' cuentas importantes') : ''].filter(Boolean).join(' · ')
         : '',
       copias: (s.lastExport ? 'Última ' + relative(today, s.lastExport) : 'Aún no has hecho ninguna') + ' · ' + every,
@@ -355,7 +365,10 @@ VD.ui = (function () {
       return it.migration === 'lista' ? '↩ Pendiente' : '✓ ' + MIGRATIONS[kindId].badges.lista;
     }
     if (kindId === 'copies') return it.method === 'auto' ? '✓ Comprobada hoy' : '✓ Hecha hoy';
-    if (kindId === 'devices' && it.status !== 'vendido' && it.status !== 'roto') return '✋ Usado hoy';
+    if (kindId === 'devices' && it.status !== 'vendido' && it.status !== 'roto') {
+      const tr = C.deviceTrack(it);
+      return tr.use ? '✋ Usado hoy' : tr.charge ? '🔋 Cargado hoy' : '';
+    }
     return '';
   }
 
@@ -367,9 +380,10 @@ VD.ui = (function () {
     if (VIEWS.indexOf(name) < 0) name = 'home';
     VIEWS.forEach(function (v) { els['view-' + v].hidden = v !== name; });
     currentView = name;
+    renderDock();   // el acceso de la vista actual, marcado
     // El + flotante: en una sección añade ahí; en el Resumen pregunta dónde;
     // en Ajustes no hay nada que añadir.
-    els.fab.hidden = name === 'settings' || name === 'emergency';
+    els.fab.hidden = PAGE_VIEWS.indexOf(name) >= 0;
     toggleFabMenu(false);
     window.scrollTo(0, 0);
     return name;
@@ -386,10 +400,21 @@ VD.ui = (function () {
    * que manda sobre las hojas de estilo: así sirve igual en claro y oscuro
    * sin repetir cada color en el CSS.
    */
-  function applyTheme(theme, accentId, density) {
+  /** El tema que toca de verdad: «auto» sigue al sistema (claro u oscuro). */
+  function resolveTheme(theme) {
+    if (theme !== 'auto') return theme;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+
+  function applyTheme(theme, accentId, density, discreet) {
     const root = document.documentElement;
+    theme = resolveTheme(theme);
     root.dataset.theme = theme;
     root.dataset.density = density === 'compact' ? 'compact' : 'comfy';
+    // Modo discreto: el CSS difumina importes, correos y notas; 👁 los enseña.
+    root.dataset.discreet = discreet === 'on' ? 'on' : 'off';
+    els.btnReveal.hidden = discreet !== 'on';
+    if (discreet !== 'on') setReveal(false);
     if (els.themeMeta) els.themeMeta.setAttribute('content', THEME_COLOR[theme] || THEME_COLOR.dark);
 
     const accent = U.byId(U.ACCENTS, accentId) || U.ACCENTS[0];
@@ -401,6 +426,19 @@ VD.ui = (function () {
     root.style.setProperty('--on-accent', c[2]);
     root.style.setProperty('--accent-soft', rgba(c[0], theme === 'light' ? 0.1 : 0.14));
   }
+
+  /** 👁 del modo discreto: enseña lo difuminado (hasta volver a pulsar o salir de la app). */
+  function setReveal(on) {
+    const root = document.documentElement;
+    if (on) root.dataset.reveal = '1';
+    else delete root.dataset.reveal;
+    els.btnReveal.setAttribute('aria-pressed', on ? 'true' : 'false');
+    els.btnReveal.setAttribute('aria-label', on ? 'Volver a difuminar' : 'Mostrar importes y correos');
+    els.btnReveal.title = on ? 'Volver a difuminar' : 'Mostrar lo difuminado';
+    els.btnReveal.textContent = on ? '🙈' : '👁';
+  }
+
+  function isRevealed() { return !!document.documentElement.dataset.reveal; }
 
   /* ── Botón + flotante ─────────────────────────────────────── */
 
@@ -619,6 +657,132 @@ VD.ui = (function () {
     ]);
   }
 
+  /* ── Salud digital ────────────────────────────────────────
+     La nota (0–100) en un círculo de color, cada parte con su %, y
+     las tres tareas que más suman. ───────────────────────────── */
+
+  const HEALTH_ACTIONS = { 'add-accounts': true, 'add-copies': true, backup: true, review: true };
+
+  function renderHealth(state, today) {
+    const h = C.health(state, today, S.getSettings());
+    els.healthCard.hidden = !h;
+    els.healthParts.textContent = '';
+    els.healthTasks.textContent = '';
+    if (!h) return null;
+    const tone = h.score >= 80 ? 'ok' : h.score >= 50 ? 'warn' : 'danger';
+    els.healthScore.textContent = String(h.score);
+    els.healthScore.className = 'health__score health__score--' + tone;
+    els.healthScore.style.setProperty('--p', String(h.score));
+    els.healthScore.setAttribute('aria-label', 'Salud digital: ' + h.score + ' de 100');
+    els.healthLabel.textContent = h.score >= 90 ? '¡Muy bien! Lo tienes casi todo en orden.'
+      : h.score >= 70 ? 'Bien, con algunas cosas por hacer.'
+      : h.score >= 50 ? 'Mejorable: empieza por lo de abajo.'
+      : 'Floja: con las tareas de abajo sube rápido.';
+    h.parts.forEach(function (p) {
+      const pct = Math.round(p.value * 100);
+      els.healthParts.appendChild(el('li', {
+        class: 'health__part health__part--' + (pct >= 80 ? 'ok' : pct >= 50 ? 'warn' : 'danger'),
+        text: p.name + ' ' + pct + ' %'
+      }));
+    });
+    h.tasks.slice(0, 3).forEach(function (t) {
+      const attrs = { type: 'button', class: 'event health__task' };
+      if (t.item) { attrs['data-kind'] = t.kind; attrs['data-id'] = t.item.id; }
+      else if (HEALTH_ACTIONS[t.action]) attrs['data-health-action'] = t.action;
+      els.healthTasks.appendChild(el('li', null, [el('button', attrs, [
+        el('span', { class: 'health__gain', text: '+' + t.gain }),
+        el('span', { class: 'event__body' }, [
+          el('span', { class: 'event__name health__task-text', text: t.text }),
+          el('span', { class: 'event__meta', text: t.gain === 1 ? '1 punto' : t.gain + ' puntos' })
+        ])
+      ])]));
+    });
+    cardPeek.health = h.score + ' de 100' + (h.tasks[0] ? ' · ' + h.tasks[0].text : '');
+    return h;
+  }
+
+  /* ── ¿Las usas? ───────────────────────────────────────────
+     Arriba, las que llevas 2 meses sin usar (con lo que ahorrarías);
+     debajo, las de este mes sin contestar, con Sí / No. ───────── */
+
+  const fmtMonthLong = new Intl.DateTimeFormat('es-ES', { month: 'long' });
+
+  function renderUsage(state, today) {
+    const u = C.usage(state, today);
+    const month = fmtMonthLong.format(U.fromKey(today));
+    els.usageCard.hidden = !u.pending.length && !u.idle.length;
+    els.usageIdle.textContent = '';
+    els.usageList.textContent = '';
+    if (els.usageCard.hidden) return u;
+
+    els.usageLine.textContent = u.pending.length
+      ? '¿Has usado estas suscripciones en ' + month + '? Contesta una vez al mes y la app te dirá cuáles sobran.'
+      : '✅ Ya has contestado las de ' + month + '.';
+    u.idle.forEach(function (x) {
+      els.usageIdle.appendChild(el('li', { class: 'event-row' }, [
+        rowButton('subs', x.item, null, 'Llevas ' + x.months + ' meses sin usarla' +
+                  (x.yearly ? ' · darte de baja ahorra ' + U.money(x.yearly) + ' al año' : ''), 'danger'),
+        cancelLink(x.item)
+      ]));
+    });
+    u.pending.forEach(function (s) {
+      els.usageList.appendChild(el('li', { class: 'usage__row' }, [
+        logoEl(s, 'sm'),
+        el('span', { class: 'usage__name', text: s.name }),
+        el('span', { class: 'usage__btns', role: 'group', 'aria-label': '¿Has usado ' + s.name + ' en ' + month + '?' }, [
+          el('button', { type: 'button', class: 'usage__btn usage__btn--si', 'data-usage': s.id + ':si', text: 'Sí' }),
+          el('button', { type: 'button', class: 'usage__btn usage__btn--no', 'data-usage': s.id + ':no', text: 'No' })
+        ])
+      ]));
+    });
+    cardPeek.usage = [u.pending.length ? u.pending.length + ' por contestar' : '',
+                      u.idle.length ? '💸 ' + U.money(u.saving) + ' al año sin usar' : ''].filter(Boolean).join(' · ');
+    return u;
+  }
+
+  /* ── Franja «Hoy» ─────────────────────────────────────────
+     Lo más urgente en tres o cuatro datos que se tocan: llevan a su
+     tarjeta (o a su sección). Solo sale lo que tiene algo. ────── */
+
+  function renderToday(state, today, h, u) {
+    const strip = els.todayStrip;
+    strip.textContent = '';
+    if (!S.getSettings().todayStrip) { strip.hidden = true; return; }
+    const chips = [];
+    const visible = function (id) { return els[id] && !els[id].hidden; };
+
+    const soon = C.trials(state, today).running.filter(function (x) { return x.days <= 7; }).length;
+    if (soon && visible('trialsCard')) {
+      chips.push({ icon: '🎁', text: soon + (soon === 1 ? ' prueba acaba' : ' pruebas acaban') + ' esta semana', to: 'trialsCard', tone: 'danger' });
+    }
+    const late = C.copies(state, today).late;
+    if (late) chips.push({ icon: '💾', text: late + (late === 1 ? ' copia atrasada' : ' copias atrasadas'), view: 'copies', tone: 'danger' });
+
+    // Lo que se cobra de aquí a fin de mes (sin las pruebas en curso).
+    const d = U.fromKey(today);
+    const end = U.addDaysKey(today, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate());
+    const due = C.live(state).subs.reduce(function (t, s) {
+      if (!s.active || C.inTrial(s, today)) return t;
+      const next = C.nextCharge(s, today);
+      return next && next <= end ? t + (C.myAmount(s) || 0) : t;
+    }, 0);
+    if (due && visible('upcomingCard')) chips.push({ icon: '💳', text: U.money(due) + ' hasta fin de mes', to: 'upcomingCard', tone: 'money' });
+
+    if (h && visible('healthCard')) {
+      chips.push({ icon: h.score >= 80 ? '💚' : h.score >= 50 ? '💛' : '❤️', text: 'Salud ' + h.score, to: 'healthCard',
+                   tone: h.score >= 80 ? 'ok' : h.score >= 50 ? '' : 'danger' });
+    }
+    if (u && u.pending.length && visible('usageCard')) chips.push({ icon: '❔', text: u.pending.length + ' por contestar', to: 'usageCard' });
+
+    chips.slice(0, 4).forEach(function (c) {
+      const attrs = { type: 'button', class: 'today__chip' + (c.tone ? ' today__chip--' + c.tone : '') };
+      if (c.view) attrs['data-view'] = c.view;
+      else attrs['data-scroll-to'] = c.to;
+      strip.appendChild(el('button', attrs, [el('span', { 'aria-hidden': 'true', text: c.icon }), el('span', { text: c.text })]));
+    });
+    strip.hidden = !strip.firstChild;
+  }
+
   /* ── Resumen ──────────────────────────────────────────────── */
 
   function renderHome(today) {
@@ -671,6 +835,9 @@ VD.ui = (function () {
       tr.running.forEach(function (x) { els.trialsList.appendChild(trialRow(x, today)); });
       tr.ended.forEach(function (x) { els.trialsList.appendChild(trialRow(x, today)); });
     }
+
+    const health = renderHealth(state, today);
+    const usage = renderUsage(state, today);
 
     // Revisión trimestral
     const rq = C.reviewQueue(state, today);
@@ -759,7 +926,7 @@ VD.ui = (function () {
       : 'Nada a la vista';
 
     // Seguridad
-    const sec = C.security(state);
+    const sec = C.security(state, today);
     cardPeek.security = !sec.total ? '' : sec.without
       ? '⚠️ ' + sec.without + ' de ' + sec.total + ' sin verificación' : '✅ Todas con verificación';
     els.securityList.textContent = '';
@@ -776,6 +943,16 @@ VD.ui = (function () {
           rowButton('accounts', a, null, a.user || 'Sin verificación', 'danger')
         ]));
       });
+    }
+    // Contraseñas de más de un año en las importantes (si apuntaste la fecha).
+    sec.stalePw.forEach(function (a) {
+      els.securityList.appendChild(el('li', null, [
+        rowButton('accounts', a, null, '🔑 Contraseña cambiada ' + relative(today, a.pwChanged) + ' · toca cambiarla', 'warn')
+      ]));
+    });
+    if (sec.stalePw.length) {
+      cardPeek.security = (cardPeek.security ? cardPeek.security + ' · ' : '') + '🔑 ' + sec.stalePw.length + ' contraseña' +
+        (sec.stalePw.length === 1 ? ' vieja' : 's viejas');
     }
 
     // Copias de seguridad que tocan
@@ -852,6 +1029,8 @@ VD.ui = (function () {
       if (layout.hidden.indexOf(id) >= 0) card.hidden = true;
     });
     applyCardFolds();
+    // Después de decidir qué tarjetas se ven: la franja solo lleva a las visibles.
+    renderToday(state, today, health, usage);
 
     // El menú: un recuadro por sección con su dato más útil. Su tamaño
     // (grande, normal, pequeño) se elige en Ajustes → Apariencia.
@@ -1041,6 +1220,9 @@ VD.ui = (function () {
     } else if (kindId === 'accounts') {
       if (it.user) d.meta.push('👤 ' + it.user);
       if (it.recovery && it.status !== 'borrada') d.meta.push('🛟 ' + it.recovery);
+      if (it.important && it.pwChanged && it.pwChanged < U.addDaysKey(today, -C.PW_DAYS) && it.status !== 'borrada') {
+        d.meta.push('🔑 Contraseña cambiada ' + relative(today, it.pwChanged));
+      }
       d.star = it.important && it.status !== 'borrada';
       d.dim = it.status === 'borrada';
       if (it.status === 'borrada') d.badge = { text: 'Borrada', tone: 'muted' };
@@ -1062,9 +1244,11 @@ VD.ui = (function () {
       const st = C.deviceStatus(it, today);
       if (it.model) d.meta.push(it.model);
       if (it.location && it.status !== 'vendido') d.meta.push('📍 ' + it.location);
-      // Uso y carga primero: es lo que cambia y lo que se mira.
-      if (it.lastUsed) d.meta.push('Usado ' + relative(today, it.lastUsed));
-      if (it.lastCharged) d.meta.push('Cargado ' + relative(today, it.lastCharged));
+      // Uso y carga primero: es lo que cambia y lo que se mira. Solo si se
+      // siguen; si no, sobran ("Usado hace 3 meses" de un monitor no dice nada).
+      const tr = C.deviceTrack(it);
+      if (tr.use && it.lastUsed) d.meta.push('Usado ' + relative(today, it.lastUsed));
+      if (tr.charge && it.lastCharged) d.meta.push('Cargado ' + relative(today, it.lastCharged));
       if (it.accessories) d.meta.push('Con ' + lowerFirst(it.accessories));
       if (it.value && it.status !== 'vendido') d.value = '≈ ' + U.money(it.value);
       if (it.warrantyUntil && it.warrantyUntil >= today) d.meta.push('Garantía hasta ' + U.formatDate(it.warrantyUntil));
@@ -1087,6 +1271,19 @@ VD.ui = (function () {
         d.badge = n < 0 ? { text: 'Caducada', tone: 'danger' }
                 : n <= 30 ? { text: 'Caduca ' + relative(today, it.expires), tone: 'warn' }
                 : { text: 'Hasta ' + U.formatDate(it.expires), tone: 'muted' };
+        d.dim = n < -30;
+      }
+
+    } else if (kindId === 'docs') {
+      if (it.holder) d.meta.push('👤 ' + it.holder);
+      if (it.where) d.meta.push('📍 ' + it.where);
+      if (it.renew) d.meta.push(it.renew);
+      if (!it.expires) d.badge = { text: 'Sin caducidad', tone: 'muted' };
+      else {
+        const n = U.daysBetween(today, it.expires);
+        d.badge = n < 0 ? { text: 'Caducado', tone: 'danger' }
+                : n <= C.DOC_DAYS ? { text: 'Caduca ' + relative(today, it.expires), tone: n <= 30 ? 'danger' : 'warn' }
+                : { text: 'Hasta ' + U.formatDate(it.expires), tone: 'ok' };
         d.dim = n < -30;
       }
 
@@ -1119,6 +1316,17 @@ VD.ui = (function () {
     return d;
   }
 
+  /**
+   * «Nuevo» (apuntado esta semana) o «Editado» (guardado desde el
+   * formulario esta semana). Los botones rápidos no cuentan como edición.
+   */
+  function freshTag(it, today) {
+    const weekAgo = U.addDaysKey(today, -7);
+    if (it.createdAt && it.createdAt > weekAgo) return el('span', { class: 'fresh fresh--new', text: 'Nuevo' });
+    if (it.editedAt && it.editedAt > weekAgo) return el('span', { class: 'fresh', text: 'Editado' });
+    return null;
+  }
+
   function card(kind, it, today) {
     const d = describe(kind.id, it, today);
 
@@ -1139,10 +1347,12 @@ VD.ui = (function () {
       logoEl(it),
       el('span', { class: 'item__body' }, [
         el('span', { class: 'item__name' }, [
-          it.name,
+          // El texto se recorta solo; ★, 📝 y «Nuevo» se ven siempre.
+          el('span', { class: 'item__name-text', text: it.name }),
           d.star ? el('span', { class: 'item__star', title: 'Importante', text: ' ★' }) : null,
           // Tiene notas: se leen enteras en su ficha.
-          it.notes ? el('span', { class: 'item__has-notes', title: 'Tiene notas', 'aria-label': '(tiene notas)', text: ' 📝' }) : null
+          it.notes ? el('span', { class: 'item__has-notes', title: 'Tiene notas', 'aria-label': '(tiene notas)', text: ' 📝' }) : null,
+          freshTag(it, today)
         ]),
         d.meta.length ? el('span', { class: 'item__meta', text: d.meta.join(' · ') }) : null,
         tags
@@ -1174,15 +1384,18 @@ VD.ui = (function () {
       'aria-label': (it.method === 'auto' ? 'Marcar como comprobada hoy: ' : 'Marcar como hecha hoy: ') + it.name
     }, [el('span', { 'aria-hidden': 'true', text: '✓' }), el('span', { class: 'item__done-text', text: 'Hoy' })]) : null;
 
-    // Dispositivos: "Usado" y "Cargado" hoy, en un toque. Lo vendido o roto no.
-    const deviceDone = kind.id === 'devices' && !it.archived && it.status !== 'vendido' && it.status !== 'roto'
+    // Dispositivos: "Usado" y "Cargado" hoy, en un toque. Solo los que se
+    // siguen (C.deviceTrack): un monitor siempre enchufado no lleva ninguno.
+    // Lo vendido o roto, tampoco.
+    const track = kind.id === 'devices' ? C.deviceTrack(it) : null;
+    const deviceDone = track && (track.use || track.charge) && !it.archived && it.status !== 'vendido' && it.status !== 'roto'
       ? el('span', { class: 'item__pair' }, [
-          el('button', { type: 'button', class: 'item__mini', 'data-device-used': it.id,
+          track.use ? el('button', { type: 'button', class: 'item__mini', 'data-device-used': it.id,
                          title: 'Lo he usado hoy', 'aria-label': 'Usado hoy: ' + it.name }, [
-            el('span', { 'aria-hidden': 'true', text: '✋' }), el('span', { text: 'Usado' })]),
-          el('button', { type: 'button', class: 'item__mini', 'data-device-charged': it.id,
+            el('span', { 'aria-hidden': 'true', text: '✋' }), el('span', { text: 'Usado' })]) : null,
+          track.charge ? el('button', { type: 'button', class: 'item__mini', 'data-device-charged': it.id,
                          title: 'Lo he cargado hoy', 'aria-label': 'Cargado hoy: ' + it.name }, [
-            el('span', { 'aria-hidden': 'true', text: '🔋' }), el('span', { text: 'Cargado' })])
+            el('span', { 'aria-hidden': 'true', text: '🔋' }), el('span', { text: 'Cargado' })]) : null
         ])
       : null;
 
@@ -1262,6 +1475,14 @@ VD.ui = (function () {
       const forever = all.filter(function (l) { return !l.expires; }).length;
       return head + ' · ' + forever + ' para siempre' + (expired ? ' · ' + expired + ' caducadas' : '');
     }
+    if (kind.id === 'docs') {
+      const today = U.todayKey();
+      const soon = U.addDaysKey(today, C.DOC_DAYS);
+      const expired = all.filter(function (x) { return x.expires && x.expires < today; }).length;
+      const renew = all.filter(function (x) { return x.expires && x.expires >= today && x.expires <= soon; }).length;
+      return head + (renew ? ' · ' + renew + ' por renovar' : '') + (expired ? ' · ' + expired + (expired === 1 ? ' caducado' : ' caducados') : '') +
+             (!renew && !expired ? ' · todo en vigor' : '');
+    }
     if (kind.id === 'copies') {
       const cp = C.copies(S.getState(), U.todayKey());
       return head + (cp.late ? ' · ' + cp.late + (cp.late === 1 ? ' atrasada' : ' atrasadas') : ' · todas al día');
@@ -1292,6 +1513,87 @@ VD.ui = (function () {
       .map(function (k) { return { key: k, label: label[k], count: count[k] }; });
   }
 
+  /* ── Agrupar las listas ───────────────────────────────────
+     Por categoría (de serie), por correo o cuenta, por estado, por método
+     de pago (suscripciones) o sin grupos. Se guarda por sección en
+     settings.groupBy. ──────────────────────────────────────── */
+
+  const EMAIL_KINDS = { accounts: 'user', subs: 'account', apps: 'account', programs: 'account', licenses: 'account' };
+
+  function groupModes(kindId) {
+    const m = ['cat'];
+    if (kindId === 'subs') m.push('payment');
+    if (EMAIL_KINDS[kindId]) m.push('email');
+    if (kindId !== 'webs') m.push('status');
+    m.push('name');
+    return m;
+  }
+
+  function groupLabel(kind, mode) {
+    if (mode === 'cat') return kind.fields.filter(function (f) { return f.key === 'category'; })[0].label;
+    return { email: 'Correo o cuenta', status: 'Estado', payment: 'Método de pago', name: 'Sin grupos (A–Z)' }[mode];
+  }
+
+  /** El estado de un elemento para agrupar: { key, name, order }. */
+  function statusOf(kindId, it, today) {
+    const byList = function (list, id) {
+      const i = list.map(function (o) { return o.id; }).indexOf(id);
+      return { key: id, name: i >= 0 ? list[i].name : 'Otro', order: i };
+    };
+    const expiry = function (date, soonDays) {
+      if (!date) return { key: 'none', name: '∞ Sin caducidad', order: 3 };
+      const n = U.daysBetween(today, date);
+      return n < 0 ? { key: 'late', name: '⛔ Caducados', order: 0 }
+           : n <= soonDays ? { key: 'soon', name: '⏳ Caducan pronto', order: 1 }
+           : { key: 'ok', name: '✅ En vigor', order: 2 };
+    };
+    switch (kindId) {
+      case 'subs':
+        return C.inTrial(it, today) ? { key: 'trial', name: '🎁 En prueba gratis', order: 0 }
+             : it.active ? { key: 'on', name: '✅ Activas', order: 1 } : { key: 'off', name: '⏸ Pausadas', order: 2 };
+      case 'accounts': return byList(U.ACCOUNT_STATUS, it.status);
+      case 'apps': return byList(U.MIGRATION, it.migration);
+      case 'programs': return byList(U.MIGRATION_PC, it.migration);
+      case 'devices': return byList(U.DEVICE_STATUS, it.status);
+      case 'copies': {
+        const st = C.copyStatus(it, today).state;
+        return { never: { key: 'never', name: '⚠️ Sin hacer', order: 0 }, late: { key: 'late', name: '⛔ Atrasadas', order: 1 },
+                 soon: { key: 'soon', name: '⏳ Tocan pronto', order: 2 }, ok: { key: 'ok', name: '✅ Al día', order: 3 } }[st];
+      }
+      case 'licenses': return expiry(it.expires, 30);
+      case 'docs': return expiry(it.expires, C.DOC_DAYS);
+      default: return { key: 'all', name: 'Todos', order: 0 };
+    }
+  }
+
+  function groupsFor(kind, items, mode, today) {
+    if (mode === 'name') return [{ name: '🔤 De la A a la Z', items: items.slice() }];
+    if (mode === 'cat') {
+      return kind.cats.map(function (cat) {
+        return { name: cat.icon + ' ' + cat.name, items: items.filter(function (it) { return it.category === cat.id; }) };
+      });
+    }
+    const map = Object.create(null);
+    items.forEach(function (it) {
+      let g;
+      if (mode === 'status') g = statusOf(kind.id, it, today);
+      else if (mode === 'email') {
+        const raw = String(it[EMAIL_KINDS[kind.id]] || '').trim();
+        const email = C.emailIn(raw);
+        g = email ? { key: email, name: '✉️ ' + email, order: 0 }
+          : raw ? { key: U.plain(raw), name: '👤 ' + raw, order: 1 } : { key: '', name: 'Sin correo ni cuenta', order: 2 };
+      } else {
+        const pay = String(it.payment || '').trim();
+        g = pay ? { key: U.plain(pay), name: '💳 ' + pay, order: 0 } : { key: '', name: 'Sin método de pago', order: 1 };
+      }
+      if (!map[g.key]) map[g.key] = { name: g.name, order: g.order, items: [] };
+      map[g.key].items.push(it);
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      return (a.order - b.order) || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+    });
+  }
+
   function renderList(kindId, today) {
     const kind = U.kindById(kindId);
     const all = S.getItems(kindId);
@@ -1314,6 +1616,19 @@ VD.ui = (function () {
 
     list.textContent = '';
 
+    // Agrupar por: categoría (lo de siempre), correo, estado, método de pago o sin grupos.
+    const modes = groupModes(kindId);
+    const chosen = S.getSettings().groupBy[kindId];
+    const mode = modes.indexOf(chosen) >= 0 ? chosen : 'cat';
+    if (live.length > 1) {
+      const select = el('select', { 'data-group-by': kindId, 'aria-label': 'Agrupar la lista por' },
+        modes.map(function (m) { return el('option', { value: m, text: groupLabel(kind, m) }); }));
+      select.value = mode;
+      list.appendChild(el('div', { class: 'listbar' }, [
+        el('label', { class: 'listbar__group' }, [el('span', { text: 'Agrupar por' }), select])
+      ]));
+    }
+
     // Etiquetas de la sección: tocar una filtra; tocarla otra vez, quita el filtro.
     const tags = tagsOf(all);
     if (tag && !tags.some(function (t) { return t.key === tag; })) tagFilter[kindId] = null;
@@ -1332,8 +1647,8 @@ VD.ui = (function () {
         [search.value.trim() ? '«' + search.value.trim() + '»' : '', tag ? '#' + tag : ''].filter(Boolean).join(' y ') + '.' }));
     }
 
-    kind.cats.forEach(function (cat) {
-      const group = items.filter(function (it) { return it.category === cat.id; });
+    groupsFor(kind, items, mode, today).forEach(function (g) {
+      const group = g.items;
       if (!group.length) return;
 
       // Las pruebas gratis, arriba: es lo que hay que vigilar. Las
@@ -1346,7 +1661,7 @@ VD.ui = (function () {
       });
 
       const head = [
-        el('span', { class: 'group__name', text: cat.icon + ' ' + cat.name }),
+        el('span', { class: 'group__name', text: g.name }),
         el('span', { class: 'group__count', text: String(group.length) })
       ];
       if (kindId === 'subs') {
@@ -1760,6 +2075,10 @@ VD.ui = (function () {
     els.setTheme.value = s.theme;
     els.setDensity.value = s.density;
     els.setTileSize.value = s.tileSize;
+    els.setDiscreet.value = s.discreet;
+    renderDockPicks(s.dock);
+    renderDock();
+    els.setTodayStrip.checked = s.todayStrip;
     els.setBackup.value = String(s.backupDays);
 
     if (!s.lastExport) {
@@ -1783,7 +2102,7 @@ VD.ui = (function () {
       els.setAccent.appendChild(el('button', {
         type: 'button', class: 'swatch', 'aria-pressed': on ? 'true' : 'false',
         'aria-label': a.name, title: a.name, 'data-accent': a.id,
-        '--swatch': (s.theme === 'light' ? a.light : a.dark)[0]
+        '--swatch': (resolveTheme(s.theme) === 'light' ? a.light : a.dark)[0]
       }));
     });
 
@@ -1841,12 +2160,14 @@ VD.ui = (function () {
   function renderLayout(listEl, list, catalog) {
     const layout = S.getSettings()[list];
     listEl.textContent = '';
+    listEl.dataset.layout = list;
     layout.order.forEach(function (id, i) {
       const item = U.byId(catalog, id);
       if (!item) return;
       const shown = layout.hidden.indexOf(id) < 0;
       const key = list + ':' + id;
-      listEl.appendChild(el('li', { class: 'layout__row' + (shown ? '' : ' layout__row--off') }, [
+      listEl.appendChild(el('li', { class: 'layout__row' + (shown ? '' : ' layout__row--off'), 'data-id': id }, [
+        el('span', { class: 'layout__drag', 'aria-hidden': 'true', title: 'Arrastra para ordenar', text: '⠿' }),
         el('label', { class: 'layout__name' }, [
           el('input', { type: 'checkbox', 'data-layout-toggle': key, checked: shown }),
           el('span', { text: item.name })
@@ -2146,6 +2467,12 @@ VD.ui = (function () {
       live.devices.filter(function (d) { return d.status !== 'vendido' && d.status !== 'roto'; }).sort(byName)
         .map(function (d) { return [d.name, d.model, d.serial, d.location]; })));
 
+    parts.push(emSection('🪪 Documentos', 'Dónde están y cuándo caducan (sin números).',
+      ['Documento', 'De quién', 'Caduca', 'Dónde está'],
+      live.docs.slice().sort(byName).map(function (x) {
+        return [x.name, x.holder, x.expires ? U.formatDate(x.expires) : '', x.where];
+      })));
+
     parts.push(emSection('💳 Lo que se cobra',
       'Si te roban la tarjeta o el móvil: qué se paga y con qué, para cambiarlo o darlo de baja.',
       ['Servicio', 'Importe', 'Se paga con', 'Dónde darla de baja'],
@@ -2181,6 +2508,381 @@ VD.ui = (function () {
     filled.forEach(function (s) { box.appendChild(s); });
     box.appendChild(el('p', { class: 'em-foot',
       text: '🔒 No contiene contraseñas, pero sí qué cuentas tienes y cómo se recuperan: guárdala como un documento importante, no a la vista.' }));
+  }
+
+  function emHead(title, today) {
+    return el('div', { class: 'em-head' }, [
+      el('p', { class: 'em-head__title', text: title }),
+      el('p', { class: 'em-head__date', text: 'Hecha el ' +
+        new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }).format(U.fromKey(today)) + '.' })
+    ]);
+  }
+
+  /* ── ¿Y si pierdo el móvil? ───────────────────────────────
+     Los pasos en orden (con casillas para ir marcando, que no se
+     guardan: es para el momento) y qué cuentas dependen del teléfono. ── */
+
+  function renderLost(today) {
+    const box = els.lostBody;
+    const r = C.phoneRisk(S.getState());
+    const names = function (list) { return list.map(function (a) { return a.name; }).join(', '); };
+    const link = function (text, href) { return el('a', { href: href, target: '_blank', rel: 'noopener noreferrer', text: text }); };
+    box.textContent = '';
+    box.appendChild(emHead('Vida digital · si pierdo el móvil', today));
+
+    const steps = [
+      { title: 'Localiza, bloquea o borra el móvil', text: 'Desde otro dispositivo o un ordenador: ',
+        links: [['Encontrar mi dispositivo (Android)', 'https://www.google.com/android/find'], ['Buscar (iPhone)', 'https://www.icloud.com/find']] },
+      { title: 'Llama a tu operador', text: 'Bloquea la SIM y pide un duplicado: los SMS de verificación llegan a tu número, no al móvil.' +
+        (r.sms.length ? ' Lo vas a necesitar para ' + r.sms.length + (r.sms.length === 1 ? ' cuenta.' : ' cuentas.') : '') },
+      { title: 'Recupera tus correos', text: 'Con el correo se recupera casi todo lo demás.' +
+        (r.mails.length ? ' Los tuyos: ' + r.mails.map(function (m) { return m.email; }).join(', ') + '.' : '') },
+      r.banks.length ? { title: 'Avisa a tu banco', text: 'Bloquea tarjetas y el acceso desde ese móvil: ' + names(r.banks) + '.' } : null,
+      r.app.length ? { title: 'Entra en las cuentas con app autenticadora', text: 'La app estaba en el móvil: usa los códigos de respaldo o la copia de la app (' + names(r.app) + ').' } : null,
+      { title: 'Cierra la sesión del móvil perdido', text: 'En la seguridad de cada cuenta importante: «cerrar sesión en otros dispositivos» y cambia la contraseña de las críticas.' },
+      { title: 'Denuncia', text: r.phones.some(function (p) { return p.serial; })
+        ? 'Con el número de serie o el IMEI: ' + r.phones.filter(function (p) { return p.serial; }).map(function (p) { return p.name + ' ' + p.serial; }).join(', ') + '.'
+        : 'Con el IMEI: está en la caja o en la factura (apúntalo en el dispositivo, campo Número de serie).' }
+    ].filter(Boolean);
+
+    box.appendChild(el('section', { class: 'em-section' }, [
+      el('h2', { class: 'em-section__title', text: '📋 Qué hacer, en orden' }),
+      el('ol', { class: 'lost-steps' }, steps.map(function (s) {
+        return el('li', null, [el('label', { class: 'lost-step' }, [
+          el('input', { type: 'checkbox', class: 'no-print' }),
+          el('span', { class: 'lost-step__body' }, [
+            el('strong', { text: s.title }),
+            el('span', { class: 'lost-step__text' }, [s.text].concat((s.links || []).reduce(function (acc, l, i) {
+              return acc.concat(i ? [' · '] : [], [link(l[0], l[1])]);
+            }, [])))
+          ])
+        ])]);
+      }))
+    ]));
+
+    const rec = function (a) { return a.recovery || '⚠️ Sin apuntar'; };
+    [
+      emSection('📩 Dependen de tu número (SMS)', 'Se recuperan con el duplicado de la SIM.',
+        ['Cuenta', 'Usuario', 'Cómo recuperarla'], r.sms.map(function (a) { return [a.name + (a.important ? ' ★' : ''), a.user, rec(a)]; })),
+      emSection('🔐 Dependen de la app autenticadora', 'Sin el móvil hacen falta los códigos de respaldo: apunta dónde están.',
+        ['Cuenta', 'Usuario', 'Códigos o recuperación'], r.app.map(function (a) { return [a.name + (a.important ? ' ★' : ''), a.user, rec(a)]; })),
+      emSection('📱 Se recuperan por el móvil', 'Su recuperación pasa por tu teléfono o tu número.',
+        ['Cuenta', 'Usuario', 'Cómo recuperarla'], r.recovery.map(function (a) { return [a.name, a.user, a.recovery]; })),
+      emSection('🔑 Tu app autenticadora', 'Lo que hay que pasar para no perderla.',
+        ['App', 'Qué hay que pasar'], r.authApps.map(function (a) { return [a.name, a.transfer]; }))
+    ].filter(Boolean).forEach(function (s) { box.appendChild(s); });
+
+    // Lo que conviene arreglar ya, antes de necesitarlo.
+    const gaps = r.sms.concat(r.app).filter(function (a) { return !a.recovery; });
+    if (gaps.length) {
+      box.appendChild(el('section', { class: 'em-section lost-gaps no-print' }, [
+        el('h2', { class: 'em-section__title', text: '⚠️ Arréglalo antes de necesitarlo' }),
+        el('p', { class: 'em-section__intro', text: gaps.length === 1
+          ? 'Esta cuenta depende del móvil y no tiene apuntado cómo recuperarla. Tócala para completarla:'
+          : 'Estas cuentas dependen del móvil y no tienen apuntado cómo recuperarlas. Toca una para completarla:' }),
+        el('div', { class: 'detail__chips' }, gaps.map(function (a) {
+          return el('button', { type: 'button', class: 'link-chip', 'data-detail-kind': 'accounts', 'data-detail-id': a.id },
+                    [logoEl(a, 'xs'), el('span', { text: a.name })]);
+        }))
+      ]));
+    }
+    if (!r.sms.length && !r.app.length && !r.recovery.length) {
+      box.appendChild(el('p', { class: 'list__none',
+        text: 'Ninguna cuenta apuntada depende del móvil (verificación por SMS o app, o recuperación por teléfono).' }));
+    }
+  }
+
+  /* ── Legado digital ───────────────────────────────────────
+     Qué hacer con cada cuenta (campo «Si me pasa algo»), lo que se
+     cobra y hay que dar de baja, los dominios, dónde están las fotos y
+     los equipos. Para tu persona de confianza; sin contraseñas. ── */
+
+  const LEGACY_ORDER = ['descargar', 'pasar', 'conservar', 'cerrar'];
+
+  function renderLegacy(today) {
+    const s = S.getSettings();
+    // No se pisa lo que estás escribiendo.
+    if (document.activeElement !== els.legacyContact) els.legacyContact.value = s.legacyContact;
+    if (document.activeElement !== els.legacyNote) els.legacyNote.value = s.legacyNote;
+
+    const box = els.legacyBody;
+    const live = C.live(S.getState());
+    box.textContent = '';
+    box.appendChild(emHead('Vida digital · legado digital', today));
+    box.appendChild(el('p', { class: 'em-section__intro legacy-intro',
+      text: 'Qué hacer con mis cuentas y servicios digitales si un día no puedo ocuparme yo. No hay contraseñas: ' +
+            'para entrar hará falta mi gestor de contraseñas o la recuperación de cada servicio.' }));
+    if (s.legacyContact || s.legacyNote) {
+      box.appendChild(el('section', { class: 'em-section' }, [
+        s.legacyContact ? el('p', null, [el('strong', { text: 'Persona de confianza: ' }), s.legacyContact]) : null,
+        s.legacyNote ? el('p', { class: 'detail__notes', text: s.legacyNote }) : null
+      ]));
+    }
+
+    const alive = live.accounts.filter(function (a) { return a.status !== 'borrada'; });
+    const decided = alive.filter(function (a) { return a.legacy; }).sort(function (a, b) {
+      return (LEGACY_ORDER.indexOf(a.legacy) - LEGACY_ORDER.indexOf(b.legacy)) || byName(a, b);
+    });
+    const p = function (list) { return list.slice().sort(byName); };
+
+    [
+      emSection('🔑 Cuentas', 'Qué hacer con cada una.', ['Cuenta', 'Usuario', 'Qué hacer', 'Instrucciones'],
+        decided.map(function (a) { return [a.name, a.user, U.optionName(U.LEGACY, a.legacy), a.legacyNote]; })),
+      emSection('💳 Lo que se cobra', 'Darlo de baja o pasarlo a otra persona; si no, se seguirá cobrando.',
+        ['Servicio', 'Importe', 'Se paga con', 'Dónde darla de baja'],
+        p(live.subs.filter(function (x) { return x.active; })).map(function (x) {
+          const per = U.periodById(x.period) || U.PERIODS[0];
+          const mine = C.myAmount(x);
+          return [x.name, mine ? U.money(mine) + ' / ' + per.short : '', x.payment, x.cancelUrl ? U.shortUrl(x.cancelUrl) : ''];
+        })),
+      emSection('🌐 Dominios y webs', 'Si no se renuevan, caducan y se pierden.', ['Nombre', 'Proveedor', 'Caduca', 'Se renueva sola'],
+        p(live.webs).map(function (w) { return [w.name, w.provider, w.expires ? U.formatDate(C.nextExpiry(w, today)) : '', w.autoRenew ? 'Sí' : 'No']; })),
+      emSection('📷 Fotos, documentos y copias', 'Dónde están los recuerdos y los papeles.', ['Qué', 'Dónde está'],
+        p(live.copies).map(function (c) { return [c.name, c.where]; })),
+      emSection('💻 Dispositivos', 'Dónde están y qué llevan.', ['Dispositivo', 'Dónde está', 'Accesorios'],
+        p(live.devices.filter(function (d) { return d.status !== 'vendido' && d.status !== 'roto'; }))
+          .map(function (d) { return [d.name, d.location, d.accessories]; }))
+    ].filter(Boolean).forEach(function (sec) { box.appendChild(sec); });
+
+    const pending = alive.filter(function (a) { return !a.legacy; }).sort(byName);
+    if (pending.length) {
+      box.appendChild(el('section', { class: 'em-section' }, [
+        el('h2', { class: 'em-section__title', text: '❔ Sin instrucciones' }),
+        el('p', { class: 'em-section__intro', text: (pending.length === 1 ? 'Esta cuenta no tiene' : 'Estas cuentas no tienen') +
+          ' nada decidido. Decídelo en cada una (campo «Si me pasa algo»):' }),
+        el('div', { class: 'detail__chips' }, pending.map(function (a) {
+          return el('button', { type: 'button', class: 'link-chip', 'data-detail-kind': 'accounts', 'data-detail-id': a.id },
+                    [logoEl(a, 'xs'), el('span', { text: a.name })]);
+        }))
+      ]));
+    }
+    box.appendChild(el('p', { class: 'em-foot',
+      text: '🔒 Sin contraseñas. Guárdala con tus documentos importantes y dile a tu persona de confianza dónde está.' }));
+  }
+
+  /* ── Cambio de correo ─────────────────────────────────────
+     Eliges el correo antiguo y escribes el nuevo; cada cosa que usa el
+     antiguo tiene «✓ Pasada», que cambia el email en ese elemento. La
+     cuenta del propio correo antiguo va aparte: esa no se «pasa». ── */
+
+  function renderEmailMove(today) {
+    const state = S.getState();
+    const mv = S.getSettings().emailMove;
+    const mails = C.emails(state);
+    const options = [''].concat(mails.map(function (m) { return m.email; }));
+    if (mv.from && options.indexOf(mv.from) < 0) options.push(mv.from);
+    els.moveFrom.textContent = '';
+    options.forEach(function (e) { els.moveFrom.appendChild(el('option', { value: e, text: e || 'Elige el correo antiguo…' })); });
+    els.moveFrom.value = mv.from;
+    if (document.activeElement !== els.moveTo) els.moveTo.value = mv.to;
+
+    const box = els.moveBody;
+    box.textContent = '';
+    if (!mv.from) {
+      box.appendChild(el('p', { class: 'list__none', text: 'Elige el correo antiguo y verás todo lo que lo usa.' }));
+      return;
+    }
+    const entry = mails.filter(function (m) { return m.email === mv.from; })[0];
+    const self = entry && entry.self;
+    const notSelf = function (u) { return !(self && u.kind === 'accounts' && u.item.id === self.id); };
+    const pending = C.emailUsers(state, mv.from).filter(notSelf);
+    const validTo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mv.to) && mv.to !== mv.from;
+    const done = validTo ? C.emailUsers(state, mv.to).filter(function (u) {
+      return !(u.kind === 'accounts' && (u.item.category === 'correo'));
+    }) : [];
+    const total = pending.length + done.length;
+    const pct = total ? Math.round(done.length / total * 100) : 0;
+
+    const card = el('article', { class: 'card migration' }, [
+      el('p', { class: 'migration__line', text: !validTo
+        ? (mv.to ? '⚠️ El correo nuevo no parece válido.' : 'Escribe el correo nuevo para ir marcando cada cosa como pasada.')
+        : pending.length ? done.length + ' de ' + total + ' pasadas al correo nuevo · faltan ' + pending.length
+        : '✅ Todo pasado a ' + mv.to + '.' }),
+      el('span', { class: 'bar__track migration__track', role: 'progressbar', 'aria-label': 'Cosas pasadas al correo nuevo',
+                   'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, [
+        el('span', { class: 'bar__fill', '--w': pct + '%' })
+      ]),
+      el('ul', { class: 'events' }, pending.map(function (u) {
+        const kind = U.kindById(u.kind);
+        return el('li', { class: 'event-row' }, [
+          rowButton(u.kind, u.item, null, kind.icon + ' ' + kind.one + ' · ' + u.item[u.field], ''),
+          el('button', { type: 'button', class: 'btn btn--small move-done', 'data-move-item': u.kind + ':' + u.item.id,
+                         disabled: !validTo, title: validTo ? 'Cambia el email a ' + mv.to : 'Escribe antes el correo nuevo',
+                         text: '✓ Pasada' })
+        ]);
+      }))
+    ]);
+    box.appendChild(card);
+
+    if (self) {
+      box.appendChild(el('p', { class: 'settings__note move-self' }, [
+        'Queda la cuenta del propio correo antiguo, ',
+        el('button', { type: 'button', class: 'link-btn', 'data-detail-kind': 'accounts', 'data-detail-id': self.id, text: self.name }),
+        ': consérvala unos meses para recibir lo que aún llegue y, al final, decide si la cierras.'
+      ]));
+    }
+    if (done.length) {
+      box.appendChild(el('details', { class: 'card move-done-list' }, [
+        el('summary', { text: 'Ya en el correo nuevo (' + done.length + ')' }),
+        el('ul', { class: 'events' }, done.map(function (u) {
+          return el('li', null, [rowButton(u.kind, u.item, null, u.item[u.field], '')]);
+        }))
+      ]));
+    }
+    box.appendChild(el('div', { class: 'btn-row' }, [
+      el('button', { type: 'button', class: 'btn btn--ghost', 'data-move-reset': '', text: 'Terminar este cambio' })
+    ]));
+  }
+
+  /* ── ¿Tienes cuenta en…? ──────────────────────────────────
+     Servicios habituales (U.DISCOVER) por categoría. Lo que ya tienes
+     apuntado sale marcado; «Sí» la apunta; «No» la quita de la lista. ── */
+
+  let showSkipped = false;
+
+  function discoverHas(d, accounts) {
+    const name = U.plain(d.name);
+    const domain = d.url ? U.plain(d.url.split('.')[0]) : '';
+    return accounts.some(function (a) {
+      const an = U.plain(a.name);
+      return an === name || (domain.length > 2 && (an.indexOf(domain) >= 0 || U.plain(a.url || '').indexOf(domain) >= 0));
+    });
+  }
+
+  function renderDiscover() {
+    const skip = S.getSettings().discoverSkip;
+    const accounts = S.getItems('accounts');
+    const box = els.discoverBody;
+    box.textContent = '';
+    let have = 0;
+    let skipped = 0;
+
+    U.ACCOUNT_CATEGORIES.forEach(function (cat) {
+      const rows = [];
+      U.DISCOVER.forEach(function (d, i) {
+        if (d.category !== cat.id) return;
+        const has = discoverHas(d, accounts);
+        const no = skip.indexOf(d.name) >= 0;
+        if (has) have++;
+        if (no) { skipped++; if (!showSkipped) return; }
+        rows.push(el('li', { class: 'usage__row' + (has || no ? ' discover--done' : '') }, [
+          logoEl({ name: d.name, url: d.url }, 'sm'),
+          el('span', { class: 'usage__name', text: d.name }),
+          has ? el('span', { class: 'badge badge--ok', text: '✓ Apuntada' })
+          : no ? el('button', { type: 'button', class: 'usage__btn', 'data-discover-undo': String(i), text: 'Deshacer «No»' })
+          : el('span', { class: 'usage__btns', role: 'group', 'aria-label': '¿Tienes cuenta en ' + d.name + '?' }, [
+              el('button', { type: 'button', class: 'usage__btn usage__btn--si', 'data-discover-yes': String(i), text: 'Sí' }),
+              el('button', { type: 'button', class: 'usage__btn usage__btn--no', 'data-discover-no': String(i), text: 'No' })
+            ])
+        ]));
+      });
+      if (!rows.length) return;
+      box.appendChild(el('section', { class: 'group' }, [
+        el('h2', { class: 'group__head' }, [el('span', { class: 'group__name', text: cat.icon + ' ' + cat.name })]),
+        el('ul', { class: 'card usage discover' }, rows)
+      ]));
+    });
+
+    const total = U.DISCOVER.length;
+    els.discoverCount.textContent = (have + skipped) + ' de ' + total + ' revisados · ' + have + ' apuntadas. ' +
+      'Toca «Sí» en las que tengas y se apuntan; luego completa su usuario y verificación.';
+    if (skipped) {
+      box.appendChild(el('div', { class: 'btn-row' }, [
+        el('button', { type: 'button', class: 'btn btn--ghost', 'data-discover-toggle': '',
+                       text: showSkipped ? 'Ocultar las que dijiste que no' : 'Ver las que dijiste que no (' + skipped + ')' })
+      ]));
+    }
+  }
+
+  function toggleSkipped() { showSkipped = !showSkipped; }
+
+  /* ── Barra inferior (móvil) ───────────────────────────────
+     Resumen y los 4 accesos elegidos en Ajustes. Solo en pantallas
+     estrechas (el CSS la quita en el ordenador). ─────────────── */
+
+  const DOCK_EXTRA = { home: ['🏠', 'Resumen'], buscar: ['🔍', 'Buscar'], settings: ['⚙️', 'Ajustes'] };
+
+  function dockTarget(id) {
+    if (DOCK_EXTRA[id]) return { icon: DOCK_EXTRA[id][0], label: DOCK_EXTRA[id][1] };
+    const k = U.kindById(id);
+    return k ? { icon: k.icon, label: k.nav } : null;
+  }
+
+  function renderDock() {
+    if (!S.getState()) return;
+    const d = S.getSettings().dock;
+    els.dock.hidden = !d.on;
+    document.documentElement.classList.toggle('has-dock', d.on);
+    if (!d.on) return;
+    els.dock.textContent = '';
+    ['home'].concat(d.items.filter(Boolean)).forEach(function (id) {
+      const t = dockTarget(id);
+      if (!t) return;
+      const attrs = { type: 'button', class: 'dock__btn', 'aria-current': currentView === id ? 'page' : null };
+      if (id === 'buscar') attrs['data-dock-search'] = '';
+      else attrs['data-view'] = id;
+      els.dock.appendChild(el('button', attrs, [
+        el('span', { class: 'dock__icon', 'aria-hidden': 'true', text: t.icon }),
+        el('span', { class: 'dock__label', text: t.label })
+      ]));
+    });
+  }
+
+  /** Ajustes → Apariencia: los cuatro desplegables de la barra. */
+  function renderDockPicks(d) {
+    els.setDock.value = d.on ? 'on' : 'off';
+    els.dockPicks.hidden = !d.on;
+    els.dockPicks.textContent = '';
+    const options = [['', '— Vacío —'], ['buscar', '🔍 Buscar'], ['settings', '⚙️ Ajustes']]
+      .concat(U.KINDS.map(function (k) { return [k.id, k.icon + ' ' + k.name]; }));
+    d.items.forEach(function (id, i) {
+      const select = el('select', { 'data-dock-pick': String(i), 'aria-label': 'Acceso ' + (i + 1) + ' de la barra' },
+        options.map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+      select.value = id;
+      els.dockPicks.appendChild(el('label', { class: 'row' }, [el('span', { text: 'Acceso ' + (i + 1) }), select]));
+    });
+  }
+
+  /* ── Arrastrar para ordenar (Ajustes → Resumen) ───────────
+     Se arrastra por el asa ⠿ (dedo o ratón); al soltar, app.js guarda
+     el orden nuevo. Las flechas ↑ ↓ siguen para el teclado. ── */
+
+  function initLayoutDrag() {
+    let drag = null;
+    document.addEventListener('pointerdown', function (e) {
+      const handle = e.target.closest('.layout__drag');
+      if (!handle) return;
+      const row = handle.closest('.layout__row');
+      e.preventDefault();
+      drag = { row: row, list: row.parentNode, pid: e.pointerId, moved: false };
+      row.classList.add('layout__row--drag');
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también va */ }
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.pid) return;
+      e.preventDefault();
+      const rows = Array.prototype.filter.call(drag.list.children, function (r) { return r !== drag.row; });
+      let before = null;
+      for (let i = 0; i < rows.length; i++) {
+        const b = rows[i].getBoundingClientRect();
+        if (e.clientY < b.top + b.height / 2) { before = rows[i]; break; }
+      }
+      if (before !== drag.row.nextSibling) {
+        drag.list.insertBefore(drag.row, before);
+        drag.moved = true;
+      }
+    });
+    const end = function (e) {
+      if (!drag || e.pointerId !== drag.pid) return;
+      const d = drag;
+      drag = null;
+      d.row.classList.remove('layout__row--drag');
+      if (!d.moved) return;
+      const order = Array.prototype.map.call(d.list.children, function (r) { return r.dataset.id; });
+      document.dispatchEvent(new CustomEvent('vd:layout-order', { detail: { list: d.list.dataset.layout, order: order } }));
+    };
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
   }
 
   /* ── Ficha de detalle ─────────────────────────────────────
@@ -2271,6 +2973,20 @@ VD.ui = (function () {
     });
     if (rows.length) body.appendChild(el('dl', { class: 'detail__list' }, rows));
 
+    // ¿La usas?: los últimos 6 meses contestados (✓ sí, ✗ no).
+    const used = it.usage ? Object.keys(it.usage).sort().slice(-6).reverse() : [];
+    if (detailKind === 'subs' && used.length) {
+      const fmt = new Intl.DateTimeFormat('es-ES', { month: 'short' });
+      body.appendChild(el('section', { class: 'detail__block' }, [
+        el('h3', { class: 'detail__block-title', text: '❔ ¿La usas?' }),
+        el('div', { class: 'detail__chips' }, used.map(function (m) {
+          const yes = it.usage[m] === 'si';
+          return el('span', { class: 'usage-chip usage-chip--' + (yes ? 'si' : 'no'),
+                              text: fmt.format(U.fromKey(m + '-01')).replace('.', '') + ' ' + (yes ? '✓' : '✗') });
+        }))
+      ]));
+    }
+
     if (notes) {
       body.appendChild(el('section', { class: 'detail__block' }, [
         el('h3', { class: 'detail__block-title', text: '📝 Notas' }),
@@ -2283,8 +2999,17 @@ VD.ui = (function () {
     if (email) {
       const entry = C.emails(S.getState()).filter(function (m) { return m.email === email; })[0];
       const n = entry ? entry.deps.length : 0;
-      body.appendChild(el('button', { type: 'button', class: 'btn detail__email', 'data-email': email,
-        text: '✉️ Todo lo de ' + email + (n ? ' (' + n + ')' : '') }));
+      body.appendChild(el('div', { class: 'btn-row' }, [
+        el('button', { type: 'button', class: 'btn detail__email', 'data-email': email,
+          text: '✉️ Todo lo de ' + email + (n ? ' (' + n + ')' : '') }),
+        el('button', { type: 'button', class: 'btn btn--small', 'data-move-from': email, text: '📨 Cambiar este correo' })
+      ]));
+    }
+
+    // Cuentas: apuntar el cambio de contraseña en un toque (solo la fecha).
+    if (detailKind === 'accounts' && it.status !== 'borrada' && it.pwChanged !== today) {
+      body.appendChild(el('button', { type: 'button', class: 'btn btn--small detail__pw', 'data-pw-today': it.id,
+        text: '🔑 He cambiado la contraseña hoy' }));
     }
 
     // Enlazado y etiquetas.
@@ -2433,7 +3158,9 @@ VD.ui = (function () {
     showLock: showLock, hideLock: hideLock, lockMessage: lockMessage, lockBusy: lockBusy,
     openImport: openImport, closeImport: closeImport, importResult: importResult,
     openReview: openReview, closeReview: closeReview, renderReviewItem: renderReviewItem,
-    renderEmergency: renderEmergency,
+    renderEmergency: renderEmergency, renderLost: renderLost, renderLegacy: renderLegacy,
+    renderEmailMove: renderEmailMove, renderDiscover: renderDiscover, toggleSkipped: toggleSkipped, renderDock: renderDock,
+    setReveal: setReveal, isRevealed: isRevealed,
     openDetail: openDetail, closeDetail: closeDetail, refreshDetail: refreshDetail, detailState: detailState,
     toast: toast
   };

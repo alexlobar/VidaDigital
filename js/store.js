@@ -24,7 +24,7 @@ VD.store = (function () {
   const MAX_LINKS = 200;             // enlaces por elemento (holgado: recortar borraría enlaces)
   const MAX_TAGS = 10;               // etiquetas por elemento
   const MAX_TAG = 24;                // caracteres por etiqueta
-  const THEMES = ['dark', 'light'];
+  const THEMES = ['dark', 'light', 'auto'];   // auto: el del sistema (prefers-color-scheme)
   const DENSITIES = ['comfy', 'compact'];   // modo cómodo o compacto de las listas
   const TILE_SIZES = ['grande', 'normal', 'pequeno'];   // tamaño del menú del Resumen
   const BACKUP_DAYS = [0, 7, 14, 30];   // 0 = no recordar
@@ -90,6 +90,36 @@ VD.store = (function () {
     }
   }
 
+  const GROUP_MODES = ['cat', 'name', 'email', 'status', 'payment'];
+  const DOCK_TARGETS = ['buscar', 'settings'];   // además de las secciones
+
+  function cleanGroupBy(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    U.KINDS.forEach(function (k) {
+      if (U.own(raw, k.id) && GROUP_MODES.indexOf(raw[k.id]) >= 0 && raw[k.id] !== 'cat') out[k.id] = raw[k.id];
+    });
+    return out;
+  }
+
+  function cleanDock(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const ok = function (id) { return id === '' || DOCK_TARGETS.indexOf(id) >= 0 || !!U.kindById(id); };
+    const items = Array.isArray(r.items) ? r.items.slice(0, 4).map(function (id) { return typeof id === 'string' && ok(id) ? id : ''; }) : [];
+    const defaults = ['subs', 'accounts', 'devices', 'buscar'];
+    while (items.length < 4) items.push(defaults[items.length]);
+    return { on: r.on === true, items: items };
+  }
+
+  function cleanUsage(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.keys(raw).filter(function (k) {
+      return /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && (raw[k] === 'si' || raw[k] === 'no');
+    }).sort().slice(-12).forEach(function (k) { out[k] = raw[k]; });
+    return out;
+  }
+
   function cleanItem(kind, raw) {
     if (!raw || typeof raw !== 'object') return null;
 
@@ -100,7 +130,12 @@ VD.store = (function () {
       // No es un campo del formulario: se cambia con el botón Archivar.
       archived: raw.archived === true,
       // Última vez que la revisión trimestral lo dio por bueno ("Sigue igual").
-      reviewedAt: U.isValidKey(raw.reviewedAt) ? raw.reviewedAt : null
+      reviewedAt: U.isValidKey(raw.reviewedAt) ? raw.reviewedAt : null,
+      // «¿La usas?» de cada mes: { '2026-11': 'si' | 'no' }, los 12 últimos.
+      usage: cleanUsage(raw.usage),
+      // Última vez que se guardó desde el formulario (los botones rápidos
+      // —Usado, Hecha hoy…— no cuentan): para la marca «Editado».
+      editedAt: U.isValidKey(raw.editedAt) ? raw.editedAt : null
     };
     kind.fields.forEach(function (f) { item[f.key] = cleanField(f, raw[f.key]); });
 
@@ -140,6 +175,23 @@ VD.store = (function () {
         accent: U.byId(U.ACCENTS, s.accent) ? s.accent : U.ACCENTS[0].id,
         density: DENSITIES.indexOf(s.density) >= 0 ? s.density : 'comfy',
         tileSize: TILE_SIZES.indexOf(s.tileSize) >= 0 ? s.tileSize : 'normal',
+        discreet: s.discreet === 'on' ? 'on' : 'off',          // modo discreto: difumina importes y correos
+        todayStrip: s.todayStrip !== false,                    // franja «Hoy» del Resumen
+        legacyContact: typeof s.legacyContact === 'string' ? s.legacyContact.trim().slice(0, 200) : '',
+        legacyNote: typeof s.legacyNote === 'string' ? s.legacyNote.trim().slice(0, 1500) : '',
+        // Cómo se agrupa cada lista: { subs: 'payment', accounts: 'email', … }.
+        groupBy: cleanGroupBy(s.groupBy),
+        // Barra inferior del móvil: encendida o no y sus cuatro accesos.
+        dock: cleanDock(s.dock),
+        // Cambio de correo en curso: { from, to } (vacíos si no hay ninguno).
+        emailMove: {
+          from: s.emailMove && typeof s.emailMove.from === 'string' ? s.emailMove.from.trim().toLowerCase().slice(0, 200) : '',
+          to: s.emailMove && typeof s.emailMove.to === 'string' ? s.emailMove.to.trim().toLowerCase().slice(0, 200) : ''
+        },
+        // ¿Tienes cuenta en…?: los servicios a los que dijiste «No».
+        discoverSkip: (Array.isArray(s.discoverSkip) ? s.discoverSkip : []).filter(function (n, i, all) {
+          return typeof n === 'string' && n.length <= 60 && all.indexOf(n) === i;
+        }).slice(0, 300),
         // Tarjetas del Resumen plegadas con su botón ▾.
         foldedCards: (Array.isArray(s.foldedCards) ? s.foldedCards : []).filter(function (id, i, all) {
           return typeof id === 'string' && !!U.byId(U.HOME_CARDS, id) && all.indexOf(id) === i;
@@ -874,6 +926,21 @@ VD.store = (function () {
     commit('settings');
   }
 
+  /**
+   * «¿La usas?»: apunta la respuesta del mes (o la quita con null). Un «sí»
+   * también cuenta como revisada: si la usas, sigue valiendo.
+   */
+  function setUsage(kindId, id, month, value) {
+    const item = getItem(kindId, id);
+    if (!item || !/^\d{4}-\d{2}$/.test(month)) return;
+    const usage = Object.assign({}, item.usage);
+    if (value === 'si' || value === 'no') usage[month] = value;
+    else delete usage[month];
+    item.usage = cleanUsage(usage);
+    if (value === 'si') item.reviewedAt = U.todayKey();
+    commit('items', { kind: kindId });
+  }
+
   /** Revisión trimestral: "sigue igual" sin tocar nada más del elemento. */
   function markReviewed(kindId, id) {
     const item = getItem(kindId, id);
@@ -942,7 +1009,7 @@ VD.store = (function () {
     getItems: getItems, getItem: getItem, getLinked: getLinked, resolveLink: resolveLink,
     saveItem: saveItem, removeItem: removeItem, restoreItem: restoreItem,
     resetMigration: resetMigration, setArchived: setArchived, importItems: importItems,
-    setSetting: setSetting, markExported: markExported, markReviewed: markReviewed,
+    setSetting: setSetting, markExported: markExported, markReviewed: markReviewed, setUsage: setUsage,
     replaceState: replaceState, reset: reset,
     storageUse: storageUse,
     KEY: KEY, BACKUP_KEY: BACKUP_KEY, BACKUP_DAYS: BACKUP_DAYS

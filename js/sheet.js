@@ -176,7 +176,8 @@ VD.sheet = (function () {
   const KIND_ALIASES = {
     aplicacion: 'apps', aplicaciones: 'apps', equipo: 'devices', equipos: 'devices',
     clave: 'licenses', claves: 'licenses', copiadeseguridad: 'copies', backup: 'copies',
-    dominio: 'webs', dominios: 'webs', webs: 'webs', suscripciones: 'subs', software: 'programs'
+    dominio: 'webs', dominios: 'webs', webs: 'webs', suscripciones: 'subs', software: 'programs',
+    documentos: 'docs', certificado: 'docs', certificados: 'docs'
   };
 
   function kindOf(value) {

@@ -15,8 +15,8 @@ VD.utils = (function () {
      Aparece en otros dos sitios: CACHE en sw.js (un service worker no
      puede leer este archivo) y data-build en index.html. Si se
      desincronizan, la app lo avisa al arrancar. ──────────────── */
-  const VERSION = '2.9.0';
-  const BUILD_DATE = '2026-11-18';
+  const VERSION = '2.12.0';
+  const BUILD_DATE = '2026-12-03';
   /* Igual que PREFIX en sw.js. Único en alexlobar.github.io: no puede ser
      el comienzo del prefijo de otra app (ver Service-worker-cache.md). */
   const CACHE_PREFIX = 'vida-digital-v';
@@ -44,6 +44,8 @@ VD.utils = (function () {
      `<id>Card`; desde Ajustes se reordenan y se ocultan. ───── */
   const HOME_CARDS = [
     { id: 'trials',    name: 'Pruebas gratis' },
+    { id: 'health',    name: 'Salud digital' },
+    { id: 'usage',     name: '¿Las usas?' },
     { id: 'migration', name: 'Cambio de móvil' },
     { id: 'pc',        name: 'Cambio de ordenador' },
     { id: 'upcoming',  name: 'Próximos 30 días' },
@@ -66,7 +68,7 @@ VD.utils = (function () {
     { id: 'apariencia',  name: 'Apariencia',          icon: '🎨', tone: 'accent', hint: 'Tema, color y tamaño de las listas' },
     { id: 'resumen',     name: 'Resumen',             icon: '🧩', tone: 'ok',     hint: 'Qué tarjetas y secciones ves, y en qué orden' },
     { id: 'contrasena',  name: 'Contraseña',          icon: '🔒', tone: 'warn',   hint: 'Cifrar tus datos y tus copias' },
-    { id: 'emergencia',  name: 'Ficha de emergencia', icon: '🆘', tone: 'danger', hint: 'Lo necesario para recuperarlo todo, en papel' },
+    { id: 'emergencia',  name: 'Fichas para imprimir', icon: '🆘', tone: 'danger', hint: 'Emergencia, si pierdes el móvil y legado digital' },
     { id: 'copias',      name: 'Copias de seguridad', icon: '💾', tone: 'accent', hint: 'Guardar, descargar e importar tus datos' },
     { id: 'instalacion', name: 'Esta instalación',    icon: '📱', tone: 'muted',  hint: 'Versión e instalar la app' },
     { id: 'borrar',      name: 'Borrar',              icon: '🗑️', tone: 'danger', hint: 'Empezar de cero en este navegador' }
@@ -99,8 +101,63 @@ VD.utils = (function () {
     { id: 'administracion', name: 'Administración',     icon: '🏛️' },
     { id: 'ocio',           name: 'Ocio',               icon: '🎬' },
     { id: 'desarrollo',     name: 'Desarrollo',         icon: '🛠️' },
+    { id: 'viajes',         name: 'Viajes y transporte', icon: '✈️' },
+    { id: 'suministros',    name: 'Luz, móvil e internet', icon: '💡' },
     { id: 'otros',          name: 'Otras',              icon: '🔑' }
   ];
+
+  /* Documentos: lo que caduca y hay que renovar con tiempo. Sin número
+     del documento a propósito: para saber cuándo caduca no hace falta. */
+  const DOC_TYPES = [
+    { id: 'dni',         name: 'DNI',                  icon: '🪪' },
+    { id: 'pasaporte',   name: 'Pasaporte',            icon: '🛂' },
+    { id: 'carnet',      name: 'Carnet de conducir',   icon: '🚗' },
+    { id: 'certificado', name: 'Certificado digital',  icon: '🔏' },
+    { id: 'sanitaria',   name: 'Tarjeta sanitaria',    icon: '🏥' },
+    { id: 'seguro',      name: 'Seguros',              icon: '📄' },
+    { id: 'otro',        name: 'Otros',                icon: '📁' }
+  ];
+
+  /* ¿Tienes cuenta en…?: servicios habituales en España para descubrir
+     cuentas olvidadas. [nombre, categoría de cuenta, web]. */
+  const DISCOVER = [
+    ['Gmail', 'correo', 'gmail.com'], ['Outlook / Hotmail', 'correo', 'outlook.com'], ['iCloud', 'correo', 'icloud.com'],
+    ['Yahoo', 'correo', 'yahoo.com'], ['Proton Mail', 'correo', 'proton.me'],
+    ['Cl@ve', 'administracion', 'clave.gob.es'], ['Agencia Tributaria', 'administracion', 'agenciatributaria.gob.es'],
+    ['Seguridad Social', 'administracion', 'seg-social.es'], ['miDGT', 'administracion', 'dgt.es'],
+    ['Carpeta Ciudadana', 'administracion', 'carpetaciudadana.gob.es'], ['Correos', 'administracion', 'correos.es'],
+    ['SEPE', 'administracion', 'sepe.es'], ['Salud de tu comunidad', 'administracion', ''],
+    ['Santander', 'banca', 'bancosantander.es'], ['BBVA', 'banca', 'bbva.es'], ['CaixaBank', 'banca', 'caixabank.es'],
+    ['Banco Sabadell', 'banca', 'bancsabadell.com'], ['Bankinter', 'banca', 'bankinter.com'], ['ING', 'banca', 'ing.es'],
+    ['Openbank', 'banca', 'openbank.es'], ['Unicaja', 'banca', 'unicajabanco.es'], ['Abanca', 'banca', 'abanca.com'],
+    ['Kutxabank', 'banca', 'kutxabank.es'], ['Revolut', 'banca', 'revolut.com'], ['N26', 'banca', 'n26.com'],
+    ['PayPal', 'banca', 'paypal.com'], ['Wise', 'banca', 'wise.com'],
+    ['Amazon', 'compras', 'amazon.es'], ['AliExpress', 'compras', 'aliexpress.com'], ['El Corte Inglés', 'compras', 'elcorteingles.es'],
+    ['Wallapop', 'compras', 'wallapop.com'], ['Vinted', 'compras', 'vinted.es'], ['eBay', 'compras', 'ebay.es'],
+    ['MediaMarkt', 'compras', 'mediamarkt.es'], ['PcComponentes', 'compras', 'pccomponentes.com'], ['Zara', 'compras', 'zara.com'],
+    ['IKEA', 'compras', 'ikea.com'], ['Decathlon', 'compras', 'decathlon.es'], ['Shein', 'compras', 'shein.com'],
+    ['Temu', 'compras', 'temu.com'], ['Carrefour', 'compras', 'carrefour.es'], ['Glovo', 'compras', 'glovoapp.com'],
+    ['Just Eat', 'compras', 'just-eat.es'], ['Uber Eats', 'compras', 'ubereats.com'],
+    ['WhatsApp', 'redes', 'whatsapp.com'], ['Instagram', 'redes', 'instagram.com'], ['Facebook', 'redes', 'facebook.com'],
+    ['X (Twitter)', 'redes', 'x.com'], ['TikTok', 'redes', 'tiktok.com'], ['LinkedIn', 'redes', 'linkedin.com'],
+    ['Telegram', 'redes', 'telegram.org'], ['Discord', 'redes', 'discord.com'], ['Reddit', 'redes', 'reddit.com'],
+    ['Pinterest', 'redes', 'pinterest.com'], ['Snapchat', 'redes', 'snapchat.com'],
+    ['Netflix', 'ocio', 'netflix.com'], ['Spotify', 'ocio', 'spotify.com'], ['Disney+', 'ocio', 'disneyplus.com'],
+    ['Max', 'ocio', 'max.com'], ['Movistar Plus+', 'ocio', 'movistarplus.es'], ['DAZN', 'ocio', 'dazn.com'],
+    ['Twitch', 'ocio', 'twitch.tv'], ['Steam', 'ocio', 'steampowered.com'], ['PlayStation Network', 'ocio', 'playstation.com'],
+    ['Xbox', 'ocio', 'xbox.com'], ['Nintendo', 'ocio', 'nintendo.com'], ['Epic Games', 'ocio', 'epicgames.com'],
+    ['Cuenta de Google', 'otros', 'google.com'], ['Cuenta de Microsoft', 'otros', 'microsoft.com'], ['Apple ID', 'otros', 'apple.com'],
+    ['Dropbox', 'trabajo', 'dropbox.com'], ['Zoom', 'trabajo', 'zoom.us'], ['Notion', 'trabajo', 'notion.so'],
+    ['Slack', 'trabajo', 'slack.com'], ['GitHub', 'desarrollo', 'github.com'],
+    ['Renfe', 'viajes', 'renfe.com'], ['Iryo', 'viajes', 'iryo.eu'], ['Ouigo', 'viajes', 'ouigo.com'],
+    ['Booking', 'viajes', 'booking.com'], ['Airbnb', 'viajes', 'airbnb.es'], ['Ryanair', 'viajes', 'ryanair.com'],
+    ['Vueling', 'viajes', 'vueling.com'], ['Iberia', 'viajes', 'iberia.com'], ['Uber', 'viajes', 'uber.com'],
+    ['Cabify', 'viajes', 'cabify.com'], ['BlaBlaCar', 'viajes', 'blablacar.es'],
+    ['Iberdrola', 'suministros', 'iberdrola.es'], ['Endesa', 'suministros', 'endesa.com'], ['Naturgy', 'suministros', 'naturgy.es'],
+    ['Repsol', 'suministros', 'repsol.es'], ['Movistar', 'suministros', 'movistar.es'], ['Vodafone', 'suministros', 'vodafone.es'],
+    ['Orange', 'suministros', 'orange.es'], ['Digi', 'suministros', 'digimobil.es'], ['MásMóvil', 'suministros', 'masmovil.es'],
+    ['Yoigo', 'suministros', 'yoigo.com'], ['O2', 'suministros', 'o2online.es']
+  ].map(function (d) { return { name: d[0], category: d[1], url: d[2] }; });
 
   const APP_CATEGORIES = [
     { id: 'mensajeria',    name: 'Mensajería',            icon: '💬' },
@@ -149,8 +206,25 @@ VD.utils = (function () {
     { id: 'consola',   name: 'Consolas',         icon: '🎮' },
     { id: 'tv',        name: 'TV y streaming',   icon: '📺' },
     { id: 'red',       name: 'Router y red',     icon: '📡' },
+    { id: 'perifericos', name: 'Monitores y periféricos', icon: '🖱️' },
     { id: 'otro',      name: 'Otros',            icon: '🔌' }
   ];
+
+  /* Qué se sigue de cada dispositivo: los botones «Usado» y «Cargado»
+     y sus avisos. Un monitor siempre enchufado no necesita ninguno.
+     «Automático» decide por el tipo (DEVICE_TRACK_AUTO) y, si tiene
+     aviso de carga puesto, también la carga. */
+  const DEVICE_TRACK = [
+    { id: 'auto',  name: 'Automático según el tipo' },
+    { id: 'ambos', name: 'Uso y carga' },
+    { id: 'uso',   name: 'Solo el uso' },
+    { id: 'carga', name: 'Solo la carga' },
+    { id: 'no',    name: 'Nada: siempre enchufado o fijo' }
+  ];
+  const DEVICE_TRACK_AUTO = {
+    movil: 'ambos', portatil: 'ambos', tablet: 'ambos', reloj: 'ambos', audio: 'ambos',
+    consola: 'uso', sobremesa: 'no', tv: 'no', red: 'no', perifericos: 'no', otro: 'no'
+  };
 
   const WEB_TYPES = [
     { id: 'dominio', name: 'Dominios',        icon: '🔗' },
@@ -184,6 +258,16 @@ VD.utils = (function () {
 
   /* Una cuenta que ya no usas sigue siendo una puerta abierta con tus
      datos dentro: "Quiero borrarla" la apunta en la lista de limpieza. */
+  /* Legado digital: qué hacer con una cuenta si un día no puedes tú.
+     Sale en la página «Legado digital» para tu persona de confianza. */
+  const LEGACY = [
+    { id: '',          name: 'Sin decidir' },
+    { id: 'cerrar',    name: 'Cerrarla' },
+    { id: 'descargar', name: 'Descargar lo que tenga y cerrarla' },
+    { id: 'conservar', name: 'Conservarla (o dejarla en conmemoración)' },
+    { id: 'pasar',     name: 'Pasarla a alguien' }
+  ];
+
   const ACCOUNT_STATUS = [
     { id: 'uso',     name: 'La uso' },
     { id: 'borrar',  name: 'Quiero borrarla' },
@@ -334,8 +418,14 @@ VD.utils = (function () {
         { key: 'twofa', label: 'Verificación en dos pasos', type: 'select', options: TWOFA },
         { key: 'recovery', label: 'Cómo recuperarla', type: 'text',
           placeholder: 'móvil, email alternativo, códigos guardados en…' },
+        { key: 'pwChanged', label: 'Último cambio de contraseña', type: 'date', half: true,
+          hint: 'Solo la fecha: la contraseña, en tu gestor. En las importantes avisa al cumplir un año.' },
         { key: 'important', label: 'Importante: perderla sería un problema', type: 'check', default: false },
         { key: 'status', label: 'Estado', type: 'select', options: ACCOUNT_STATUS },
+        { key: 'legacy', label: 'Si me pasa algo', type: 'select', options: LEGACY,
+          hint: 'Qué debería hacer tu persona de confianza con esta cuenta. Sale en Ajustes → Fichas → Legado digital.' },
+        { key: 'legacyNote', label: 'Instrucciones para esa persona', type: 'text',
+          placeholder: 'Pasársela a Ana, descargar las fotos antes…' },
         { key: 'url', label: 'Web', type: 'url' },
         LOGO_FIELD,
         TAGS_FIELD,
@@ -403,6 +493,8 @@ VD.utils = (function () {
           hint: 'Lo que va con él: para encontrarlo o venderlo completo.' },
         { key: 'value', label: 'Valor estimado (€)', type: 'money', half: true,
           hint: 'Lo que sacarías vendiéndolo hoy.' },
+        { key: 'track', label: 'Seguimiento de uso y carga', type: 'select', options: DEVICE_TRACK,
+          hint: 'Decide si salen los botones «Usado» y «Cargado» y sus avisos. Automático: los móviles, portátiles, tablets, relojes y auriculares sí; los monitores, la TV o el router no.' },
         { key: 'lastUsed', label: 'Último uso', type: 'date', half: true },
         { key: 'lastCharged', label: 'Última carga', type: 'date', half: true },
         { key: 'chargeEvery', label: 'Avisar para cargarlo', type: 'select', options: CHARGE_FREQ,
@@ -435,6 +527,30 @@ VD.utils = (function () {
         { key: 'notes', label: 'Notas', type: 'textarea',
           placeholder: 'Cuántos equipos admite, cómo se desactiva al cambiar de equipo…',
           hint: 'Sin fecha de caducidad es una licencia para siempre.' }
+      ]
+    },
+    {
+      id: 'docs', name: 'Documentos', nav: 'Documentos', one: 'documento',
+      add: 'Nuevo documento', edit: 'Editar documento', icon: '🪪',
+      cats: DOC_TYPES,
+      fields: [
+        { key: 'name', label: 'Documento', type: 'text', required: true,
+          placeholder: 'DNI, pasaporte, certificado digital FNMT…' },
+        { key: 'category', label: 'Tipo', type: 'select', options: DOC_TYPES, default: 'otro' },
+        { key: 'holder', label: 'De quién', type: 'text', half: true, placeholder: 'Mío, de Ana…' },
+        { key: 'expires', label: 'Caduca', type: 'date', half: true,
+          hint: 'Avisa 3 meses antes: las citas para renovar tardan.' },
+        { key: 'issued', label: 'Expedido', type: 'date', half: true },
+        { key: 'where', label: 'Dónde está', type: 'text',
+          placeholder: 'Cartera, carpeta de papeles, instalado en el navegador del portátil…' },
+        { key: 'renew', label: 'Cómo se renueva', type: 'text',
+          placeholder: 'Cita previa en la comisaría, sede de la FNMT…',
+          hint: 'Solo dónde y cómo. No apuntes el número del documento: no hace falta.' },
+        { key: 'url', label: 'Web para renovarlo', type: 'url', placeholder: 'citapreviadnie.es' },
+        LOGO_FIELD,
+        TAGS_FIELD,
+        LINKS_FIELD,
+        { key: 'notes', label: 'Notas', type: 'textarea', placeholder: 'Qué llevar a la cita, cuánto cuesta…' }
       ]
     },
     {
@@ -678,6 +794,8 @@ VD.utils = (function () {
     PERIODS: PERIODS, periodById: periodById,
     TWOFA: TWOFA, DEVICE_STATUS: DEVICE_STATUS, ACCOUNT_STATUS: ACCOUNT_STATUS, LOGIN_METHODS: LOGIN_METHODS, MIGRATION: MIGRATION,
     COPY_FREQ: COPY_FREQ, COPY_METHODS: COPY_METHODS, MIGRATION_PC: MIGRATION_PC, CHARGE_FREQ: CHARGE_FREQ,
+    DEVICE_TRACK: DEVICE_TRACK, DEVICE_TRACK_AUTO: DEVICE_TRACK_AUTO, LEGACY: LEGACY,
+    DOC_TYPES: DOC_TYPES, DISCOVER: DISCOVER, ACCOUNT_CATEGORIES: ACCOUNT_CATEGORIES,
     optionName: optionName, byId: byId,
     toKey: toKey, fromKey: fromKey, isValidKey: isValidKey, todayKey: todayKey,
     addDaysKey: addDaysKey, addMonthsKey: addMonthsKey, daysBetween: daysBetween,

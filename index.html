@@ -2,7 +2,7 @@
 <!-- data-build tiene que coincidir con VERSION en js/utils.js y con CACHE en
      sw.js. Si el navegador sirve un index.html de una versión y unos .js de
      otra, la app lo detecta y avisa en vez de quedarse sin responder. -->
-<html lang="es" data-theme="dark" data-build="2.9.0">
+<html lang="es" data-theme="dark" data-build="2.12.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -31,6 +31,10 @@
         <img class="brand__icon" src="icon.svg" alt="" width="28" height="28">
         <span class="brand__name">Vida digital</span>
       </button>
+      <span class="header__actions">
+      <!-- Solo con el modo discreto: enseña un momento lo difuminado. -->
+      <button type="button" class="icon-btn reveal-btn" id="btnReveal" hidden aria-pressed="false"
+              aria-label="Mostrar importes y correos" title="Mostrar lo difuminado">👁</button>
       <button type="button" class="icon-btn" id="btnSettings" data-view="settings"
               aria-label="Ajustes" title="Ajustes">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -38,6 +42,7 @@
           <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
         </svg>
       </button>
+      </span>
     </header>
 
     <!-- No hay barra de navegación desde la 2.0.0: el Resumen es el menú
@@ -59,6 +64,10 @@
         <div class="global-results" id="globalResults" hidden></div>
 
         <div id="homeBody">
+        <!-- Franja «Hoy»: lo más urgente en tres o cuatro datos que se tocan.
+             Se quita en Ajustes → Resumen. -->
+        <nav class="today" id="todayStrip" aria-label="Hoy" hidden></nav>
+
         <div class="card welcome" id="homeWelcome" hidden>
           <p class="welcome__title">Tu vida digital, en un solo sitio</p>
           <p class="welcome__text">Apunta tus suscripciones, cuentas, apps, programas, dispositivos,
@@ -82,6 +91,28 @@
             <h2 class="card__title">🎁 Pruebas gratis</h2>
             <p class="security__line" id="trialsLine">—</p>
             <ul class="events" id="trialsList"></ul>
+          </article>
+
+          <!-- Salud digital: una nota de 0 a 100 y lo siguiente que conviene hacer. -->
+          <article class="card health" id="healthCard" hidden>
+            <h2 class="card__title">Salud digital</h2>
+            <div class="health__top">
+              <span class="health__score" id="healthScore" role="img" aria-label="—">—</span>
+              <div class="health__text">
+                <p class="health__label" id="healthLabel">—</p>
+                <ul class="health__parts" id="healthParts"></ul>
+              </div>
+            </div>
+            <ul class="events health__tasks" id="healthTasks"></ul>
+          </article>
+
+          <!-- ¿La usas?: una pregunta al mes por suscripción. Si llevas dos
+               meses sin usarla, sugiere darla de baja. -->
+          <article class="card" id="usageCard" hidden>
+            <h2 class="card__title">¿Las usas?</h2>
+            <p class="security__line" id="usageLine">—</p>
+            <ul class="events" id="usageIdle"></ul>
+            <ul class="usage" id="usageList"></ul>
           </article>
 
           <!-- Las dos de cambio de equipo solo aparecen si hay apps o
@@ -152,6 +183,7 @@
             <ul class="events" id="emailsList"></ul>
             <div class="btn-row card__actions">
               <button type="button" class="btn" data-view="emergency">📄 Ficha de emergencia</button>
+              <button type="button" class="btn" data-view="emailmove">📨 Cambiar de correo</button>
             </div>
           </article>
 
@@ -216,6 +248,10 @@
             <p class="view__sub" id="accountsCount">—</p>
           </div>
           <button type="button" class="btn btn--primary" id="accountsAdd" data-add="accounts">+ Añadir</button>
+        </div>
+        <div class="view-tools">
+          <button type="button" class="btn btn--small" data-view="discover">🔎 ¿Tienes cuenta en…?</button>
+          <button type="button" class="btn btn--small" data-view="emailmove">📨 Cambiar de correo</button>
         </div>
         <input type="search" class="search" id="accountsSearch" data-search="accounts"
                placeholder="Buscar…" aria-label="Buscar cuentas" autocomplete="off">
@@ -307,6 +343,27 @@
         </div>
       </section>
 
+      <!-- ══ DOCUMENTOS ══ -->
+      <section class="view" id="view-docs" hidden aria-labelledby="docsTitle">
+        <div class="view__head">
+          <button type="button" class="icon-btn back" data-back aria-label="Volver al resumen" title="Volver">‹</button>
+          <div class="view__heading">
+            <h1 class="view__title" id="docsTitle">Documentos</h1>
+            <p class="view__sub" id="docsCount">—</p>
+          </div>
+          <button type="button" class="btn btn--primary" id="docsAdd" data-add="docs">+ Añadir</button>
+        </div>
+        <input type="search" class="search" id="docsSearch" data-search="docs"
+               placeholder="Buscar…" aria-label="Buscar documentos" autocomplete="off">
+        <div class="list" id="docsList"></div>
+        <div class="empty" id="docsEmpty" hidden>
+          <p class="empty__icon" aria-hidden="true">🪪</p>
+          <p class="empty__title">Aún no hay documentos</p>
+          <p class="empty__text">DNI, pasaporte, carnet de conducir, certificado digital, tarjeta sanitaria… con su fecha de caducidad,
+            dónde están y cómo se renuevan. Te avisa 3 meses antes. Sin números: no hacen falta.</p>
+        </div>
+      </section>
+
       <!-- ══ COPIAS DE SEGURIDAD ══ -->
       <section class="view" id="view-copies" hidden aria-labelledby="copiesTitle">
         <div class="view__head">
@@ -375,10 +432,29 @@
           <label class="row">
             <span>Tema</span>
             <select id="setTheme">
+              <option value="auto">Automático (como el móvil)</option>
               <option value="dark">Oscuro</option>
               <option value="light">Claro</option>
             </select>
           </label>
+          <label class="row">
+            <span>Barra inferior (móvil)</span>
+            <select id="setDock">
+              <option value="off">No</option>
+              <option value="on">Sí: Resumen y 4 accesos</option>
+            </select>
+          </label>
+          <!-- Los 4 accesos de la barra: los pinta ui.renderSettings. -->
+          <div class="dock-picks" id="dockPicks" hidden></div>
+          <label class="row">
+            <span>Modo discreto</span>
+            <select id="setDiscreet">
+              <option value="off">No</option>
+              <option value="on">Sí: difumina importes y correos</option>
+            </select>
+          </label>
+          <p class="settings__note">Con el modo discreto, los importes, correos y notas salen difuminados
+            (para enseñar la pantalla sin que se vea todo). El botón 👁 de arriba los enseña hasta que sales de la app.</p>
           <label class="row">
             <span>Menú del Resumen</span>
             <select id="setTileSize">
@@ -406,6 +482,10 @@
           <p class="settings__note">Ordena con ↑ ↓ y desmarca lo que no quieras ver. Una sección oculta
             sigue existiendo: se encuentra con el buscador. Las tarjetas que dependen de tus datos
             (pruebas gratis, copias…) solo salen cuando tienen algo que enseñar.</p>
+          <label class="row layout__check">
+            <span>Franja «Hoy» arriba (lo más urgente)</span>
+            <input type="checkbox" id="setTodayStrip">
+          </label>
           <h3 class="settings__sub">Secciones del menú</h3>
           <ul class="layout" id="layoutSections"></ul>
           <h3 class="settings__sub">Tarjetas</h3>
@@ -424,12 +504,16 @@
 
         <details class="card settings fold" data-fold="emergencia">
           <summary class="settings__summary"></summary>
-          <p class="settings__note">Una página con tus correos, las cuentas importantes y cómo recuperarlas,
-            los números de serie de tus equipos, lo que se cobra y con qué, y dónde están tus copias.
-            Sin contraseñas. Imprímela o guárdala en PDF y tenla fuera del móvil: si lo pierdes, es lo que necesitas.</p>
+          <p class="settings__note">Páginas para imprimir o guardar en PDF y tener fuera del móvil. Sin contraseñas.</p>
           <div class="btn-row">
-            <button type="button" class="btn btn--primary" data-view="emergency">Ver la ficha</button>
+            <button type="button" class="btn btn--primary" data-view="emergency">🆘 Ficha de emergencia</button>
+            <button type="button" class="btn" data-view="lost">📵 ¿Y si pierdo el móvil?</button>
+            <button type="button" class="btn" data-view="legacy">🕊️ Legado digital</button>
           </div>
+          <p class="settings__note"><strong>Ficha de emergencia:</strong> correos, cuentas importantes, números de serie,
+            lo que se cobra y dónde están tus copias. <strong>¿Y si pierdo el móvil?:</strong> los pasos en orden y qué
+            cuentas dependen de él. <strong>Legado digital:</strong> qué hacer con cada cuenta si te pasa algo, para tu
+            persona de confianza.</p>
         </details>
 
         <details class="card settings fold" data-fold="copias">
@@ -509,7 +593,93 @@
         <div class="emergency" id="emergencyBody"></div>
       </section>
 
+      <!-- ══ CAMBIO DE CORREO ══
+           Del correo antiguo al nuevo, cuenta a cuenta: «✓ Pasada» cambia el
+           email en ese elemento. Se guarda en settings.emailMove (dura días). -->
+      <section class="view" id="view-emailmove" hidden aria-labelledby="emailmoveTitle">
+        <div class="view__head">
+          <button type="button" class="icon-btn back" data-back aria-label="Volver" title="Volver">‹</button>
+          <div class="view__heading">
+            <h1 class="view__title" id="emailmoveTitle">Cambio de correo</h1>
+            <p class="view__sub">Todo lo que usa tu correo antiguo, para pasarlo al nuevo una cosa cada vez.</p>
+          </div>
+        </div>
+        <div class="card settings">
+          <label class="row">
+            <span>Correo antiguo</span>
+            <select id="moveFrom"></select>
+          </label>
+          <label class="field">
+            <span class="field__label">Correo nuevo</span>
+            <input type="email" id="moveTo" maxlength="200" placeholder="nuevo@correo.com" autocomplete="off">
+          </label>
+        </div>
+        <div id="moveBody"></div>
+      </section>
+
+      <!-- ══ ¿TIENES CUENTA EN…? ══
+           Servicios habituales en España (U.DISCOVER) para descubrir cuentas
+           olvidadas: «Sí» la crea, «No» la quita de la lista. ui.renderDiscover. -->
+      <section class="view" id="view-discover" hidden aria-labelledby="discoverTitle">
+        <div class="view__head">
+          <button type="button" class="icon-btn back" data-back aria-label="Volver" title="Volver">‹</button>
+          <div class="view__heading">
+            <h1 class="view__title" id="discoverTitle">¿Tienes cuenta en…?</h1>
+            <p class="view__sub" id="discoverCount">—</p>
+          </div>
+        </div>
+        <div id="discoverBody"></div>
+      </section>
+
+      <!-- ══ ¿Y SI PIERDO EL MÓVIL? ══
+           Los pasos en orden y qué cuentas dependen del teléfono (SMS, app
+           autenticadora, recuperación por el móvil). ui.renderLost. -->
+      <section class="view" id="view-lost" hidden aria-labelledby="lostTitle">
+        <div class="view__head no-print">
+          <button type="button" class="icon-btn back" data-back aria-label="Volver" title="Volver">‹</button>
+          <div class="view__heading">
+            <h1 class="view__title" id="lostTitle">¿Y si pierdo el móvil?</h1>
+            <p class="view__sub">Qué hacer, en orden, y qué cuentas dependen de él.</p>
+          </div>
+          <button type="button" class="btn btn--primary" data-print>🖨️ Imprimir</button>
+        </div>
+        <div class="emergency" id="lostBody"></div>
+      </section>
+
+      <!-- ══ LEGADO DIGITAL ══
+           Qué hacer con cada cuenta si te pasa algo, para tu persona de
+           confianza. La decisión de cada cuenta va en su formulario
+           («Si me pasa algo»); aquí, la persona y un mensaje. ui.renderLegacy. -->
+      <section class="view" id="view-legacy" hidden aria-labelledby="legacyTitle">
+        <div class="view__head no-print">
+          <button type="button" class="icon-btn back" data-back aria-label="Volver" title="Volver">‹</button>
+          <div class="view__heading">
+            <h1 class="view__title" id="legacyTitle">Legado digital</h1>
+            <p class="view__sub">Para tu persona de confianza, si un día no puedes ocuparte tú.</p>
+          </div>
+          <button type="button" class="btn btn--primary" data-print>🖨️ Imprimir</button>
+        </div>
+        <div class="card settings no-print legacy-form">
+          <label class="field">
+            <span class="field__label">Persona de confianza</span>
+            <input type="text" id="legacyContact" maxlength="200" placeholder="Nombre y cómo contactarla">
+          </label>
+          <label class="field">
+            <span class="field__label">Mensaje para ella</span>
+            <textarea id="legacyNote" rows="3" maxlength="1500"
+                      placeholder="Dónde está el gestor de contraseñas, a quién llamar, qué es lo primero…"></textarea>
+          </label>
+          <p class="settings__note">En cada cuenta, el campo <em>Si me pasa algo</em> dice qué hacer con ella
+            (cerrarla, conservarla, pasarla a alguien…). Lo que no hayas decidido sale aparte.</p>
+        </div>
+        <div class="emergency" id="legacyBody"></div>
+      </section>
+
     </main>
+
+    <!-- ══ BARRA INFERIOR ══ (opcional, Ajustes → Apariencia; solo en el móvil)
+         Resumen y los 4 accesos elegidos. ui.renderDock. -->
+    <nav class="dock" id="dock" aria-label="Accesos" hidden></nav>
   </div>
 
   <!-- ══ FORMULARIO ══

@@ -6,7 +6,7 @@
 /* Este número tiene que coincidir con VERSION en js/utils.js y con
    data-build en index.html. Cambiarlo es lo que obliga al móvil a
    descargar la versión nueva. */
-const CACHE = 'vida-digital-v2.12.0';
+const CACHE = 'vida-digital-v2.13.0';
 /* Todas las apps de alexlobar.github.io comparten el almacén de cachés:
    al actualizar, solo se borran las de esta app (las que empiezan así). */
 const PREFIX = 'vida-digital-v';
@@ -23,6 +23,7 @@ const ASSETS = [
   './css/styles.css',
   './js/utils.js',
   './js/logos.js',
+  './js/icons.js',
   './js/store.js',
   './js/calc.js',
   './js/sheet.js',

@@ -652,7 +652,172 @@ VD.calc = (function () {
     };
   }
 
+  /* ── Bajas en curso ───────────────────────────────────────
+     Pediste la baja: ¿llegó la confirmación? ¿Ha pasado el último cobro
+     y sigue activa? Al marcarla como dada de baja (pausada), sale. ─── */
+
+  function byName(a, b) {
+    return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+  }
+
+  function cancelState(sub, today) {
+    if (!sub.cancelAsked || !sub.active) return null;
+    if (sub.lastCharge && sub.lastCharge < today) {
+      return { state: 'charged', tone: 'danger', order: 0, text: '¿Te han vuelto a cobrar?' };
+    }
+    if (!sub.cancelConfirmed) return { state: 'waiting', tone: 'warn', order: 1, text: 'Baja sin confirmar' };
+    return { state: 'confirmed', tone: 'ok', order: 2, text: 'Baja confirmada' };
+  }
+
+  function cancels(state, today) {
+    return live(state).subs
+      .map(function (s) { return { item: s, st: cancelState(s, today) }; })
+      .filter(function (x) { return x.st; })
+      .sort(function (a, b) {
+        return a.st.order - b.st.order || (a.item.lastCharge || '9').localeCompare(b.item.lastCharge || '9');
+      });
+  }
+
+  /* ── Espacio en la nube ───────────────────────────────────
+     GB usados de cada nube (suscripciones de nube y cuentas con espacio
+     gratis), aviso al 90 % y si pagas más de una. ───────────── */
+
+  const CLOUD_FULL = 90;
+
+  /** { used, total, pct, full } o null si no se sabe el total. */
+  function storage(it) {
+    if (!(it.storageTotal > 0)) return null;
+    const known = typeof it.storageUsed === 'number';
+    const pct = known ? Math.round(it.storageUsed / it.storageTotal * 100) : null;
+    return { used: known ? it.storageUsed : null, total: it.storageTotal, pct: pct, full: pct !== null && pct >= CLOUD_FULL };
+  }
+
+  function clouds(state, today) {
+    const L = live(state);
+    const items = L.subs.filter(function (s) { return s.active && (s.category === 'nube' || storage(s)); })
+      .map(function (s) { return { kind: 'subs', item: s, st: storage(s) }; })
+      .concat(L.accounts.filter(function (a) { return a.status !== 'borrada' && storage(a); })
+        .map(function (a) { return { kind: 'accounts', item: a, st: storage(a) }; }));
+    const pctOf = function (x) { return x.st && x.st.pct !== null ? x.st.pct : -1; };
+    items.sort(function (a, b) { return pctOf(b) - pctOf(a) || byName(a.item, b.item); });
+    const paid = L.subs.filter(function (s) {
+      return s.active && s.category === 'nube' && !inTrial(s, today) && (myAmount(s) || 0) > 0;
+    }).sort(byName);
+    return {
+      items: items,
+      full: items.filter(function (x) { return x.st && x.st.full; }),
+      unknown: items.filter(function (x) { return !x.st || x.st.used === null; }),
+      paid: paid,
+      paidMonth: paid.reduce(function (s, x) { return s + monthly(x); }, 0)
+    };
+  }
+
+  /* ── Entras con Google, Apple… ────────────────────────────
+     Lo que cae si pierdes una de esas cuentas, y cómo está protegida
+     esa cuenta (la tuya de Google, entre tus cuentas). ───────── */
+
+  function signins(state) {
+    const L = live(state);
+    const alive = L.accounts.filter(function (a) { return a.status !== 'borrada'; });
+    return U.PROVIDERS.map(function (p) {
+      const accounts = alive.filter(function (a) { return a.signin === p.id; }).sort(byName);
+      const apps = L.apps.filter(function (a) { return a.login === p.id && a.migration !== 'no'; }).sort(byName);
+      const own = alive.filter(function (a) { return a.signin !== p.id && p.re.test(U.plain(a.name)); })
+        .sort(function (a, b) { return (b.important ? 1 : 0) - (a.important ? 1 : 0); })[0] || null;
+      return { provider: p, accounts: accounts, apps: apps, total: accounts.length + apps.length, own: own };
+    }).filter(function (x) { return x.total; });
+  }
+
+  /** Cuentas vivas sin decir cómo entras. */
+  function signinUnknown(state) {
+    return live(state).accounts.filter(function (a) { return a.status !== 'borrada' && !a.signin; });
+  }
+
+  /* ── Mapa de tus datos ────────────────────────────────────
+     Dónde están tus fotos, contactos… (lo dices tú en el mapa) y qué
+     copias los cubren (por su categoría). De ahí sale la frase. ─── */
+
+  function dataMap(state, today) {
+    const L = live(state);
+    const map = state.settings.dataMap || {};
+    return U.DATA_TYPES.map(function (t) {
+      const m = map[t.id] || { where: '', note: '' };
+      const copies = L.copies.filter(function (c) { return t.copyCats.indexOf(c.category) >= 0; })
+        .map(function (c) { return { item: c, status: copyStatus(c, today) }; });
+      const good = copies.filter(function (c) { return c.status.state === 'ok' || c.status.state === 'soon'; });
+      const your = 'Tus ' + t.name.toLowerCase();
+      let tone = 'muted';
+      let text = 'Sin decir dónde están';
+      if (m.where === 'no') text = 'No lo usas';
+      else if (good.length) { tone = 'ok'; text = 'Con copia al día: ' + good[0].item.name; }
+      else if (copies.length) { tone = 'warn'; text = 'Tienen copia, pero está atrasada o sin hacer'; }
+      else if (m.where === 'movil') { tone = 'danger'; text = your + ' solo están en el móvil, sin copia'; }
+      else if (m.where === 'ordenador') { tone = 'danger'; text = your + ' solo están en el ordenador, sin copia'; }
+      else if (m.where === 'disco') { tone = 'warn'; text = 'Solo en un disco: si falla, se pierden'; }
+      else if (m.where === 'nube') { tone = 'warn'; text = 'Solo en la nube: si pierdes esa cuenta, se pierden'; }
+      else if (m.where === 'varios') { tone = 'ok'; text = 'En varios sitios'; }
+      return { type: t, where: m.where, note: m.note, copies: copies, tone: tone, text: text };
+    });
+  }
+
+  /* ── Limpieza de cuentas ──────────────────────────────────
+     Cuentas no importantes que no has revisado ni editado en un año:
+     de una en una, «¿la sigues usando?». ───────────────────── */
+
+  const TIDY_DAYS = 365;
+
+  function tidyTouch(a) {
+    return [a.reviewedAt, a.editedAt].filter(Boolean).sort().pop() || '';
+  }
+
+  function tidyQueue(state, today) {
+    const limit = U.addDaysKey(today, -TIDY_DAYS);
+    return live(state).accounts.filter(function (a) {
+      return a.status === 'uso' && !a.important && tidyTouch(a) < limit;
+    }).sort(function (a, b) { return tidyTouch(a).localeCompare(tidyTouch(b)) || byName(a, b); });
+  }
+
+  /* ── Antes de un viaje ────────────────────────────────────
+     Documentos que caducan antes de volver, lo que hay que llevar y las
+     apps de viaje. Lo marcado se guarda en settings.trip.done. ─── */
+
+  const TRIP_DOCS = ['dni', 'pasaporte', 'carnet', 'sanitaria', 'seguro'];
+  const TRIP_DEVICES = ['movil', 'portatil', 'tablet', 'reloj', 'audio', 'consola'];
+
+  function trip(state, today) {
+    const s = state.settings.trip;
+    const L = live(state);
+    const back = s.to || s.from || '';
+    const docs = L.docs.filter(function (d) { return TRIP_DOCS.indexOf(d.category) >= 0; }).map(function (d) {
+      let st;
+      if (!d.expires) st = { tone: 'ok', text: 'Sin caducidad' };
+      else if (d.expires < today) st = { tone: 'danger', text: 'Caducado desde el ' + U.formatDate(d.expires) };
+      else if (back && d.expires < back) st = { tone: 'danger', text: 'Caduca antes de volver: ' + U.formatDate(d.expires) };
+      else if (back && s.abroad && d.category === 'pasaporte' && d.expires < U.addMonthsKey(back, 6)) {
+        st = { tone: 'warn', text: 'Caduca menos de 6 meses después de volver: hay países que no lo aceptan' };
+      } else st = { tone: 'ok', text: 'Válido hasta el ' + U.formatDate(d.expires) };
+      return { item: d, st: st };
+    }).sort(function (a, b) { return TRIP_DOCS.indexOf(a.item.category) - TRIP_DOCS.indexOf(b.item.category) || byName(a.item, b.item); });
+    const devices = L.devices.filter(function (d) {
+      return d.status === 'uso' && TRIP_DEVICES.indexOf(d.category) >= 0;
+    }).sort(function (a, b) { return TRIP_DEVICES.indexOf(a.category) - TRIP_DEVICES.indexOf(b.category) || byName(a, b); })
+      .map(function (d) {
+        return { item: d, extras: String(d.accessories || '').split(/\s*(?:,|;|\sy\s)\s*/).map(function (x) { return x.trim(); })
+          .filter(Boolean).slice(0, 8) };
+      });
+    return {
+      from: s.from, to: s.to, abroad: s.abroad, done: s.done,
+      days: s.from ? U.daysBetween(today, s.from) : null,
+      docs: docs, devices: devices,
+      apps: L.apps.filter(function (a) { return a.category === 'transporte' && a.migration !== 'no'; }).sort(byName),
+      accounts: L.accounts.filter(function (a) { return a.category === 'viajes' && a.status === 'uso'; }).sort(byName)
+    };
+  }
+
   return {
+    cancelState: cancelState, cancels: cancels, storage: storage, clouds: clouds, CLOUD_FULL: CLOUD_FULL,
+    signins: signins, signinUnknown: signinUnknown, dataMap: dataMap, tidyQueue: tidyQueue, TIDY_DAYS: TIDY_DAYS,
+    trip: trip,
     myAmount: myAmount, monthly: monthly, nextCharge: nextCharge, nextExpiry: nextExpiry,
     totals: totals, upcoming: upcoming, security: security, cleanup: cleanup, migration: migration,
     copyStatus: copyStatus, copies: copies, live: live,

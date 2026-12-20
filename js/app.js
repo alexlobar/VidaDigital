@@ -34,8 +34,9 @@ VD.app = (function () {
 
     if (d.all || d.settings) {
       const st = S.getSettings();
-      UI.applyTheme(st.theme, st.accent, st.density, st.discreet);
+      UI.applyTheme(st.theme, st.accent, st.density, st.discreet, st.contrast);
       UI.renderSettings(today);
+      UI.renderUnsaved();
     }
     U.KINDS.forEach(function (k) {
       if (d.all || d[k.id]) UI.renderList(k.id, today);
@@ -105,6 +106,80 @@ VD.app = (function () {
     else if (view === 'legacy') UI.renderLegacy(today);
     else if (view === 'emailmove') UI.renderEmailMove(today);
     else if (view === 'discover') UI.renderDiscover();
+    else if (view === 'trip') UI.renderTrip(today);
+    else if (view === 'datamap') UI.renderDataMap(today);
+    else if (view === 'tidy') UI.renderTidy(today);
+  }
+
+  /* ── Bajas en curso ───────────────────────────────────────── */
+
+  function cancelPatch(id, patch, text, icon) {
+    const sub = S.getItem('subs', id);
+    if (!sub) return;
+    const before = {};
+    Object.keys(patch).forEach(function (k) { before[k] = sub[k]; });
+    S.saveItem('subs', Object.assign({ id: id }, patch));
+    UI.toast('«' + sub.name + '» ' + text, {
+      type: 'success', icon: icon,
+      action: { label: 'Deshacer', onClick: function () { S.saveItem('subs', Object.assign({ id: id }, before)); } }
+    });
+  }
+
+  /** «He pedido la baja hoy»: se apunta la fecha y se ofrece poner el último cobro. */
+  function cancelAsked(id) {
+    const sub = S.getItem('subs', id);
+    if (!sub) return;
+    S.saveItem('subs', { id: id, cancelAsked: today });
+    UI.toast('«' + sub.name + '»: baja pedida hoy. Pon cuándo es el último cobro y te aviso si vuelven a cobrar.', {
+      icon: '✍️', duration: 8000,
+      action: { label: 'Último cobro', onClick: function () { UI.openForm('subs', S.getItem('subs', id)); } }
+    });
+  }
+
+  /* ── Limpieza de cuentas ──────────────────────────────────── */
+
+  function tidyAnswer(value) {
+    const p = value.split(':');
+    const acc = S.getItem('accounts', p[1]);
+    if (!acc) return;
+    if (p[0] === 'skip') { UI.tidySkip(acc.id); UI.renderTidy(today); return; }
+    if (p[0] === 'si') {
+      const before = acc.reviewedAt;
+      S.markReviewed('accounts', acc.id);
+      UI.toast('«' + acc.name + '»: la sigues usando. ✓', {
+        icon: '👍', action: { label: 'Deshacer', onClick: function () { S.saveItem('accounts', { id: acc.id, reviewedAt: before }); } }
+      });
+    } else {
+      S.saveItem('accounts', { id: acc.id, status: 'borrar' });
+      UI.toast('«' + acc.name + '» pasa a «Cuentas para borrar».', {
+        icon: '🧹', action: { label: 'Deshacer', onClick: function () { S.saveItem('accounts', { id: acc.id, status: 'uso' }); } }
+      });
+    }
+  }
+
+  /* ── Antes de un viaje y mapa de tus datos ────────────────── */
+
+  function setTrip(patch) {
+    S.setSetting('trip', Object.assign({}, S.getSettings().trip, patch));
+  }
+
+  function setDataMap(typeId, patch) {
+    const map = Object.assign({}, S.getSettings().dataMap);
+    map[typeId] = Object.assign({}, map[typeId], patch);
+    S.setSetting('dataMap', map);
+  }
+
+  /** Menú de la pulsación larga en una fila. */
+  function rowAction(act, kindId, id) {
+    UI.closeRowMenu();
+    const item = S.getItem(kindId, id);
+    if (!item) return;
+    if (act === 'edit') UI.openForm(kindId, item);
+    else if (act === 'duplicate') {
+      UI.openForm(kindId, item, { copy: true });
+      UI.toast('Es una copia: cambia lo que haga falta y pulsa Guardar.', { icon: '⧉' });
+    } else if (act === 'archive') toggleArchived(kindId, id);
+    else if (act === 'copy') copyText(item.user || item.account || '');
   }
 
   /* ── Cambio de correo ─────────────────────────────────────── */
@@ -205,6 +280,7 @@ VD.app = (function () {
 
   /** Franja «Hoy»: lleva a la tarjeta (desplegándola si estaba plegada). */
   function scrollToCard(id) {
+    if (view !== 'home') go('home', false);
     const card = document.getElementById(id);
     if (!card || card.hidden) return;
     const key = id.replace(/Card$/, '');
@@ -988,9 +1064,32 @@ VD.app = (function () {
                                  '[data-move-item], [data-move-from], [data-move-reset], [data-pw-today], [data-dock-search], ' +
                                  '[data-discover-yes], [data-discover-no], [data-discover-undo], [data-discover-toggle], ' +
                                  '[data-accent], [data-layout-move], [data-rescue-download], [data-rescue-delete], ' +
-                                 '.item[data-id], .event[data-id]');
+                                 '[data-cancel-confirm], [data-cancel-done], [data-cancel-asked], [data-signin-group], ' +
+                                 '[data-owner-filter], [data-trip-reset], [data-tidy], [data-tidy-restart], ' +
+                                 '[data-row-act], [data-row-close], ' +
+                                 '.item[data-id], .event[data-id], .cloud-row[data-id], .signin__own[data-id], .trip__open[data-id]');
       if (!t) return;
-      if (t.dataset.pin) {
+      if (t.dataset.rowAct) rowAction(t.dataset.rowAct, t.dataset.rowKind, t.dataset.rowId);
+      else if (t.hasAttribute('data-row-close')) UI.closeRowMenu();   // «Abrir web»: el enlace sigue solo
+      else if (t.dataset.cancelConfirm) cancelPatch(t.dataset.cancelConfirm, { cancelConfirmed: true }, 'tiene la baja confirmada.', '✓');
+      else if (t.dataset.cancelDone) cancelPatch(t.dataset.cancelDone, { active: false }, 'dada de baja: ya no cuenta en el gasto.', '👋');
+      else if (t.dataset.cancelAsked) cancelAsked(t.dataset.cancelAsked);
+      else if (t.dataset.signinGroup) {
+        const g = Object.assign({}, S.getSettings().groupBy);
+        g[t.dataset.signinGroup] = 'signin';
+        S.setSetting('groupBy', g);
+        go(t.dataset.signinGroup, true);
+      }
+      else if (t.hasAttribute('data-owner-filter')) {
+        UI.setOwnerFilter(t.dataset.kind, t.dataset.ownerFilter);
+        UI.renderList(t.dataset.kind, today);
+      }
+      else if (t.hasAttribute('data-trip-reset')) {
+        if (window.confirm('¿Borrar las fechas y lo marcado para empezar otro viaje?')) setTrip({ from: '', to: '', abroad: false, done: [] });
+      }
+      else if (t.dataset.tidy) tidyAnswer(t.dataset.tidy);
+      else if (t.hasAttribute('data-tidy-restart')) { UI.tidyRestart(); UI.renderTidy(today); }
+      else if (t.dataset.pin) {
         // La 📌 está dentro del <summary>: sin preventDefault, el toque
         // también abriría o cerraría el apartado.
         e.preventDefault();
@@ -1171,6 +1270,15 @@ VD.app = (function () {
     els.setDensity.addEventListener('change', function () { S.setSetting('density', els.setDensity.value); });
     els.setTileSize.addEventListener('change', function () { S.setSetting('tileSize', els.setTileSize.value); });
     els.setDiscreet.addEventListener('change', function () { S.setSetting('discreet', els.setDiscreet.value); });
+    els.setContrast.addEventListener('change', function () { S.setSetting('contrast', els.setContrast.value); });
+    els.setFillBar.addEventListener('change', function () { S.setSetting('fillBar', els.setFillBar.checked); });
+    // Cambios sin copia: tocar el puntito de la cabecera hace la copia.
+    els.btnUnsaved.addEventListener('click', function () { healthAction('backup'); });
+    // Esc cierra la ficha cuando está al lado (no es una ventana modal).
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && els.detailModal.open && els.detailModal.classList.contains('modal--side') &&
+          !els.itemModal.open) UI.closeDetail();
+    });
     els.setTodayStrip.addEventListener('change', function () { S.setSetting('todayStrip', els.setTodayStrip.checked); });
     // Legado: se guarda al salir del campo (no a cada letra: el saneado recorta espacios).
     els.legacyContact.addEventListener('change', function () { S.setSetting('legacyContact', els.legacyContact.value); });
@@ -1179,7 +1287,24 @@ VD.app = (function () {
     // Agrupar las listas y accesos de la barra inferior (se crean al pintar).
     document.addEventListener('change', function (e) {
       const t = e.target;
-      if (t.dataset.groupBy) {
+      if (t.dataset.tripCheck) {
+        const done = S.getSettings().trip.done.filter(function (k) { return k !== t.dataset.tripCheck; });
+        if (t.checked) done.push(t.dataset.tripCheck);
+        setTrip({ done: done });
+      } else if (t.dataset.tripDate) {
+        const patch = {};
+        patch[t.dataset.tripDate] = t.value;
+        // La vuelta no puede ser antes de la ida.
+        const cur = S.getSettings().trip;
+        if (t.dataset.tripDate === 'from' && cur.to && t.value && cur.to < t.value) patch.to = '';
+        setTrip(patch);
+      } else if (t.hasAttribute('data-trip-abroad')) {
+        setTrip({ abroad: t.checked });
+      } else if (t.dataset.mapWhere) {
+        setDataMap(t.dataset.mapWhere, { where: t.value });
+      } else if (t.dataset.mapNote) {
+        setDataMap(t.dataset.mapNote, { note: t.value });
+      } else if (t.dataset.groupBy) {
         const g = Object.assign({}, S.getSettings().groupBy);
         g[t.dataset.groupBy] = t.value;
         S.setSetting('groupBy', g);

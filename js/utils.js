@@ -15,8 +15,8 @@ VD.utils = (function () {
      Aparece en otros dos sitios: CACHE en sw.js (un service worker no
      puede leer este archivo) y data-build en index.html. Si se
      desincronizan, la app lo avisa al arrancar. ──────────────── */
-  const VERSION = '2.12.0';
-  const BUILD_DATE = '2026-12-03';
+  const VERSION = '2.13.0';
+  const BUILD_DATE = '2026-12-18';
   /* Igual que PREFIX en sw.js. Único en alexlobar.github.io: no puede ser
      el comienzo del prefijo de otra app (ver Service-worker-cache.md). */
   const CACHE_PREFIX = 'vida-digital-v';
@@ -44,19 +44,24 @@ VD.utils = (function () {
      `<id>Card`; desde Ajustes se reordenan y se ocultan. ───── */
   const HOME_CARDS = [
     { id: 'trials',    name: 'Pruebas gratis' },
+    { id: 'cancels',   name: 'Bajas en curso' },
     { id: 'health',    name: 'Salud digital' },
     { id: 'usage',     name: '¿Las usas?' },
     { id: 'migration', name: 'Cambio de móvil' },
     { id: 'pc',        name: 'Cambio de ordenador' },
     { id: 'upcoming',  name: 'Próximos 30 días' },
     { id: 'spend',     name: 'Gasto' },
+    { id: 'cloud',     name: 'Espacio en la nube' },
     { id: 'review',    name: 'Revisión trimestral' },
     { id: 'security',  name: 'Seguridad' },
+    { id: 'signin',    name: 'Entras con Google, Apple…' },
     { id: 'emails',    name: 'Tus correos' },
+    { id: 'datamap',   name: 'Mapa de tus datos' },
     { id: 'copies',    name: 'Copias de seguridad' },
     { id: 'care',      name: 'Cuidado de dispositivos' },
     { id: 'stored',    name: 'Dispositivos parados' },
-    { id: 'cleanup',   name: 'Cuentas para borrar' }
+    { id: 'cleanup',   name: 'Cuentas para borrar' },
+    { id: 'tidy',      name: 'Limpieza de cuentas' }
   ];
 
   /* ── Apartados de Ajustes ─────────────────────────────────
@@ -65,13 +70,13 @@ VD.utils = (function () {
      elegido (si sale vacía, `hint`). Con 📌 se fija arriba y abierto; los
      fijados se guardan en settings.pinnedFolds. ──────────────── */
   const SETTINGS_FOLDS = [
-    { id: 'apariencia',  name: 'Apariencia',          icon: '🎨', tone: 'accent', hint: 'Tema, color y tamaño de las listas' },
-    { id: 'resumen',     name: 'Resumen',             icon: '🧩', tone: 'ok',     hint: 'Qué tarjetas y secciones ves, y en qué orden' },
-    { id: 'contrasena',  name: 'Contraseña',          icon: '🔒', tone: 'warn',   hint: 'Cifrar tus datos y tus copias' },
-    { id: 'emergencia',  name: 'Fichas para imprimir', icon: '🆘', tone: 'danger', hint: 'Emergencia, si pierdes el móvil y legado digital' },
-    { id: 'copias',      name: 'Copias de seguridad', icon: '💾', tone: 'accent', hint: 'Guardar, descargar e importar tus datos' },
-    { id: 'instalacion', name: 'Esta instalación',    icon: '📱', tone: 'muted',  hint: 'Versión e instalar la app' },
-    { id: 'borrar',      name: 'Borrar',              icon: '🗑️', tone: 'danger', hint: 'Empezar de cero en este navegador' }
+    { id: 'apariencia',  name: 'Apariencia',          glyph: 'palette', tone: 'accent', hint: 'Tema, color, contraste y tamaño de las listas' },
+    { id: 'resumen',     name: 'Resumen',             glyph: 'layout',  tone: 'ok',     hint: 'Qué tarjetas y secciones ves, y en qué orden' },
+    { id: 'contrasena',  name: 'Contraseña',          glyph: 'lock',    tone: 'warn',   hint: 'Cifrar tus datos y tus copias' },
+    { id: 'emergencia',  name: 'Fichas y listas',     glyph: 'buoy',    tone: 'danger', hint: 'Emergencia, móvil perdido, legado, viaje y mapa de tus datos' },
+    { id: 'copias',      name: 'Copias de seguridad', glyph: 'download', tone: 'accent', hint: 'Guardar, descargar e importar tus datos' },
+    { id: 'instalacion', name: 'Esta instalación',    glyph: 'install', tone: 'muted',  hint: 'Versión e instalar la app' },
+    { id: 'borrar',      name: 'Borrar',              glyph: 'trash',   tone: 'danger', hint: 'Empezar de cero en este navegador' }
   ];
 
   /* ── Catálogos ────────────────────────────────────────────
@@ -274,6 +279,81 @@ VD.utils = (function () {
     { id: 'borrada', name: 'Ya la he borrado' }
   ];
 
+  /* Cómo entras en una cuenta. «Con Google» quiere decir que si pierdes
+     la cuenta de Google pierdes también esta: es lo que enseña la tarjeta
+     «Entras con Google, Apple…». Vacío = aún no lo has dicho. */
+  const SIGNIN = [
+    { id: '',          name: 'Sin indicar' },
+    { id: 'propio',    name: 'Usuario y contraseña propios' },
+    { id: 'google',    name: 'Con Google' },
+    { id: 'apple',     name: 'Con Apple' },
+    { id: 'facebook',  name: 'Con Facebook' },
+    { id: 'microsoft', name: 'Con Microsoft' },
+    { id: 'otra',      name: 'Con otra cuenta' }
+  ];
+  /* Los «Entrar con…» que se vigilan: la marca (logos.js) y cómo
+     reconocer su propia cuenta entre las tuyas. Las apps usan
+     LOGIN_METHODS, con los mismos ids para Google, Apple y Facebook. */
+  const PROVIDERS = [
+    { id: 'google',    name: 'Google',    logo: 'Google',    re: /google|gmail/ },
+    { id: 'apple',     name: 'Apple',     logo: 'Apple',     re: /apple|icloud/ },
+    { id: 'facebook',  name: 'Facebook',  logo: 'Facebook',  re: /facebook/ },
+    { id: 'microsoft', name: 'Microsoft', logo: 'Microsoft', re: /microsoft|outlook|hotmail/ }
+  ];
+
+  /* Mapa de tus datos: dónde vive cada tipo de dato y qué copias lo
+     cubren (por la categoría de la copia). `glyph`: su icono (icons.js). */
+  const DATA_TYPES = [
+    { id: 'fotos',      name: 'Fotos y vídeos',        glyph: 'photo', copyCats: ['fotos', 'movil', 'ordenador'],
+      hint: 'Google Fotos, iCloud, la galería del móvil…' },
+    { id: 'contactos',  name: 'Contactos',             glyph: 'users', copyCats: ['movil'],
+      hint: 'Suelen ir en tu cuenta de Google o de iCloud.' },
+    { id: 'documentos', name: 'Documentos',            glyph: 'file', copyCats: ['documentos', 'ordenador'],
+      hint: 'Carpeta Documentos, Drive, OneDrive…' },
+    { id: 'chats',      name: 'Chats',                 glyph: 'chat', copyCats: ['chats', 'movil'],
+      hint: 'WhatsApp, Telegram… (la copia de WhatsApp va en Drive o iCloud).' },
+    { id: 'claves',     name: 'Contraseñas y códigos', glyph: 'licenses', copyCats: ['claves'],
+      hint: 'Tu gestor de contraseñas y los códigos de respaldo.' }
+  ];
+  const PLACES = [
+    { id: '',          name: 'Sin decir' },
+    { id: 'movil',     name: 'Solo en el móvil' },
+    { id: 'ordenador', name: 'Solo en el ordenador' },
+    { id: 'nube',      name: 'En la nube' },
+    { id: 'disco',     name: 'En un disco o pendrive' },
+    { id: 'varios',    name: 'En varios sitios' },
+    { id: 'no',        name: 'No uso esto' }
+  ];
+
+  /* Lo que conviene tener apuntado en cada sección: llena la barra de
+     «completo» de las filas y la línea «Sin apuntar» de la ficha. Un
+     desplegable cuenta como vacío si sigue en «Sin indicar» o «No lo sé». */
+  const KEY_FIELDS = {
+    subs: ['price', 'nextDate', 'account', 'payment', 'cancelUrl'],
+    accounts: ['user', 'signin', 'recovery', 'twofa'],
+    apps: ['account', 'login'],
+    programs: ['source', 'account'],
+    devices: ['model', 'serial', 'purchaseDate', 'location'],
+    licenses: ['keyWhere', 'account', 'purchaseDate'],
+    docs: ['expires', 'where', 'renew'],
+    copies: ['where', 'lastDate'],
+    webs: ['url', 'provider', 'expires']
+  };
+
+  /* De quién es: vacío = tuyo. Texto libre con sugerencias (datalist
+     ownerList, la rellena ui.js con lo ya usado). En todas las secciones. */
+  const OWNER_FIELD = {
+    key: 'owner', label: 'De quién es', type: 'text', list: 'ownerList', half: true,
+    placeholder: 'Vacío = tuyo', hint: 'Para llevar también lo de tu familia: Ana, papá, el niño…'
+  };
+
+  /* Espacio de una nube, en GB. Tipo money (número con coma) con unidad:
+     la ficha lo enseña como «15 GB» y no como euros. */
+  const STORAGE_FIELDS = [
+    { key: 'storageUsed', label: 'Espacio usado (GB)', type: 'money', unit: 'GB', half: true },
+    { key: 'storageTotal', label: 'Espacio total (GB)', type: 'money', unit: 'GB', half: true }
+  ];
+
   /* Campo común a todos los tipos: casi siempre el logo sale solo por el
      nombre o la web, y esto es para cuando no ("Móvil personal" → Apple). */
   const LOGO_FIELD = {
@@ -387,6 +467,7 @@ VD.utils = (function () {
       fields: [
         { key: 'name', label: 'Servicio', type: 'text', required: true, placeholder: 'Netflix, Spotify, iCloud…' },
         { key: 'category', label: 'Categoría', type: 'select', options: SUB_CATEGORIES, default: 'otros' },
+        OWNER_FIELD,
         { key: 'price', label: 'Precio (€)', type: 'money', half: true },
         { key: 'period', label: 'Se paga', type: 'select', options: PERIODS, half: true },
         { key: 'nextDate', label: 'Próximo cobro', type: 'date', half: true },
@@ -401,6 +482,13 @@ VD.utils = (function () {
         { key: 'url', label: 'Web', type: 'url', placeholder: 'netflix.com' },
         { key: 'cancelUrl', label: 'Dónde darla de baja', type: 'url', placeholder: 'netflix.com/cancelplan',
           hint: 'La página para cancelarla: la tendrás a un toque cuando acabe la prueba.' },
+        { key: 'cancelAsked', label: 'Pediste la baja el', type: 'date', half: true },
+        { key: 'lastCharge', label: 'Último cobro esperado', type: 'date', half: true,
+          hint: 'Después de esa fecha no debería cobrarte más: si sigue activa, la app te avisa.' },
+        { key: 'cancelConfirmed', label: 'Te han confirmado la baja (correo o mensaje)', type: 'check', default: false },
+        Object.assign({}, STORAGE_FIELDS[0]),
+        Object.assign({}, STORAGE_FIELDS[1], {
+          hint: 'Para nubes (Google One, iCloud+, OneDrive…): la app avisa cuando se llena.' }),
         LOGO_FIELD,
         TAGS_FIELD,
         LINKS_FIELD,
@@ -414,7 +502,10 @@ VD.utils = (function () {
       fields: [
         { key: 'name', label: 'Servicio', type: 'text', required: true, placeholder: 'Gmail, Amazon, banco…' },
         { key: 'category', label: 'Categoría', type: 'select', options: ACCOUNT_CATEGORIES, default: 'otros' },
+        OWNER_FIELD,
         { key: 'user', label: 'Usuario o email', type: 'text' },
+        { key: 'signin', label: 'Cómo entras', type: 'select', options: SIGNIN,
+          hint: 'Si entras con Google, Apple o Facebook, perder esa cuenta te deja también sin esta.' },
         { key: 'twofa', label: 'Verificación en dos pasos', type: 'select', options: TWOFA },
         { key: 'recovery', label: 'Cómo recuperarla', type: 'text',
           placeholder: 'móvil, email alternativo, códigos guardados en…' },
@@ -426,6 +517,9 @@ VD.utils = (function () {
           hint: 'Qué debería hacer tu persona de confianza con esta cuenta. Sale en Ajustes → Fichas → Legado digital.' },
         { key: 'legacyNote', label: 'Instrucciones para esa persona', type: 'text',
           placeholder: 'Pasársela a Ana, descargar las fotos antes…' },
+        Object.assign({}, STORAGE_FIELDS[0]),
+        Object.assign({}, STORAGE_FIELDS[1], {
+          hint: 'Si la cuenta trae nube gratis (Google 15 GB, OneDrive 5 GB…). Si pagas más, apúntalo en la suscripción.' }),
         { key: 'url', label: 'Web', type: 'url' },
         LOGO_FIELD,
         TAGS_FIELD,
@@ -441,6 +535,7 @@ VD.utils = (function () {
       fields: [
         { key: 'name', label: 'App', type: 'text', required: true, placeholder: 'WhatsApp, Instagram, Steam, Playtomic…' },
         { key: 'category', label: 'Categoría', type: 'select', options: APP_CATEGORIES, default: 'otros' },
+        OWNER_FIELD,
         { key: 'migration', label: 'Cambio de móvil', type: 'select', options: MIGRATION },
         { key: 'login', label: 'Cómo se entra', type: 'select', options: LOGIN_METHODS, half: true },
         { key: 'account', label: 'Cuenta o usuario', type: 'text', half: true },
@@ -461,6 +556,7 @@ VD.utils = (function () {
       fields: [
         { key: 'name', label: 'Programa', type: 'text', required: true, placeholder: 'Chrome, Office, Steam, VS Code…' },
         { key: 'category', label: 'Categoría', type: 'select', options: PROGRAM_CATEGORIES, default: 'otros' },
+        OWNER_FIELD,
         { key: 'migration', label: 'Cambio de ordenador', type: 'select', options: MIGRATION_PC },
         { key: 'source', label: 'De dónde se instala', type: 'text', half: true,
           placeholder: 'Web oficial, Microsoft Store…' },
@@ -482,6 +578,7 @@ VD.utils = (function () {
       fields: [
         { key: 'name', label: 'Nombre', type: 'text', required: true, placeholder: 'Móvil personal, portátil del trabajo…' },
         { key: 'category', label: 'Tipo', type: 'select', options: DEVICE_TYPES, default: 'otro' },
+        OWNER_FIELD,
         { key: 'model', label: 'Marca y modelo', type: 'text', placeholder: 'Pixel 8, MacBook Air M2…' },
         { key: 'serial', label: 'Número de serie', type: 'text' },
         { key: 'purchaseDate', label: 'Fecha de compra', type: 'date', half: true },
@@ -513,6 +610,7 @@ VD.utils = (function () {
         { key: 'name', label: 'Programa o juego', type: 'text', required: true,
           placeholder: 'Office 2021, Windows 11 Pro, un juego…' },
         { key: 'category', label: 'Categoría', type: 'select', options: LICENSE_CATEGORIES, default: 'otros' },
+        OWNER_FIELD,
         { key: 'keyWhere', label: 'Dónde está la clave', type: 'text',
           placeholder: 'Correo de compra, caja, gestor de contraseñas…',
           hint: 'Solo dónde encontrarla: la clave en sí, en un gestor de contraseñas.' },
@@ -537,7 +635,7 @@ VD.utils = (function () {
         { key: 'name', label: 'Documento', type: 'text', required: true,
           placeholder: 'DNI, pasaporte, certificado digital FNMT…' },
         { key: 'category', label: 'Tipo', type: 'select', options: DOC_TYPES, default: 'otro' },
-        { key: 'holder', label: 'De quién', type: 'text', half: true, placeholder: 'Mío, de Ana…' },
+        OWNER_FIELD,
         { key: 'expires', label: 'Caduca', type: 'date', half: true,
           hint: 'Avisa 3 meses antes: las citas para renovar tardan.' },
         { key: 'issued', label: 'Expedido', type: 'date', half: true },
@@ -561,6 +659,7 @@ VD.utils = (function () {
         { key: 'name', label: 'Qué se copia', type: 'text', required: true,
           placeholder: 'Fotos del móvil, carpeta Documentos, chats de WhatsApp…' },
         { key: 'category', label: 'Categoría', type: 'select', options: COPY_CATEGORIES, default: 'otros' },
+        OWNER_FIELD,
         { key: 'where', label: 'Dónde se guarda', type: 'text',
           placeholder: 'Google Fotos, disco externo, OneDrive…',
           hint: 'Lo ideal: 3 copias, en 2 sitios distintos, 1 de ellas fuera de casa.' },
@@ -580,6 +679,7 @@ VD.utils = (function () {
       fields: [
         { key: 'name', label: 'Nombre', type: 'text', required: true, placeholder: 'midominio.com, Hábitos…' },
         { key: 'category', label: 'Tipo', type: 'select', options: WEB_TYPES, default: 'otro' },
+        OWNER_FIELD,
         { key: 'url', label: 'Dirección', type: 'url', placeholder: 'alexlobar.github.io/Habitos/' },
         { key: 'provider', label: 'Proveedor', type: 'text', placeholder: 'GitHub Pages, Namecheap, Hostinger…' },
         { key: 'expires', label: 'Caduca o se renueva', type: 'date', half: true },
@@ -681,6 +781,23 @@ VD.utils = (function () {
 
   function money(n) {
     return fmtMoney.format(Number(n) || 0);
+  }
+
+  const fmtNum = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 });
+
+  /** 15.5 → "15,5" (los GB de una nube). */
+  function formatNum(n) {
+    return fmtNum.format(Number(n) || 0);
+  }
+
+  /**
+   * ¿Está sin apuntar? Vacío, o un desplegable que sigue en «Sin indicar»
+   * (cómo entras), «No lo sé» (cómo se entra en una app) o «Sin
+   * verificación» (para la barra de completo, cuenta como hueco).
+   */
+  function isBlank(key, value) {
+    if (value === null || value === undefined || value === '') return true;
+    return (key === 'login' && value === 'nose') || (key === 'twofa' && value === 'no');
   }
 
   /**
@@ -796,6 +913,8 @@ VD.utils = (function () {
     COPY_FREQ: COPY_FREQ, COPY_METHODS: COPY_METHODS, MIGRATION_PC: MIGRATION_PC, CHARGE_FREQ: CHARGE_FREQ,
     DEVICE_TRACK: DEVICE_TRACK, DEVICE_TRACK_AUTO: DEVICE_TRACK_AUTO, LEGACY: LEGACY,
     DOC_TYPES: DOC_TYPES, DISCOVER: DISCOVER, ACCOUNT_CATEGORIES: ACCOUNT_CATEGORIES,
+    SIGNIN: SIGNIN, PROVIDERS: PROVIDERS, DATA_TYPES: DATA_TYPES, PLACES: PLACES, KEY_FIELDS: KEY_FIELDS,
+    COPY_CATEGORIES: COPY_CATEGORIES, isBlank: isBlank, formatNum: formatNum,
     optionName: optionName, byId: byId,
     toKey: toKey, fromKey: fromKey, isValidKey: isValidKey, todayKey: todayKey,
     addDaysKey: addDaysKey, addMonthsKey: addMonthsKey, daysBetween: daysBetween,

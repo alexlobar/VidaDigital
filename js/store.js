@@ -90,7 +90,34 @@ VD.store = (function () {
     }
   }
 
-  const GROUP_MODES = ['cat', 'name', 'email', 'status', 'payment'];
+  const GROUP_MODES = ['cat', 'name', 'email', 'status', 'payment', 'signin', 'owner'];
+
+  /* Antes de un viaje: fechas, si sales de la UE y lo ya marcado. */
+  function cleanTrip(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    return {
+      from: U.isValidKey(r.from) ? r.from : '',
+      to: U.isValidKey(r.to) ? r.to : '',
+      abroad: r.abroad === true,
+      done: (Array.isArray(r.done) ? r.done : []).filter(function (k, i, all) {
+        return typeof k === 'string' && k.length <= 60 && all.indexOf(k) === i;
+      }).slice(0, 300)
+    };
+  }
+
+  /* Mapa de tus datos: { fotos: { where, note }, … }. */
+  function cleanDataMap(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const out = {};
+    U.DATA_TYPES.forEach(function (t) {
+      const v = U.own(r, t.id) && r[t.id] && typeof r[t.id] === 'object' ? r[t.id] : {};
+      out[t.id] = {
+        where: U.byId(U.PLACES, v.where) ? v.where : '',
+        note: typeof v.note === 'string' ? v.note.trim().slice(0, 80) : ''
+      };
+    });
+    return out;
+  }
   const DOCK_TARGETS = ['buscar', 'settings'];   // además de las secciones
 
   function cleanGroupBy(raw) {
@@ -122,6 +149,11 @@ VD.store = (function () {
 
   function cleanItem(kind, raw) {
     if (!raw || typeof raw !== 'object') return null;
+    // Documentos de la 2.12 guardaban «De quién» como `holder`: ahora es
+    // el campo común `owner` de todas las secciones.
+    if (kind.id === 'docs' && raw.owner === undefined && typeof raw.holder === 'string') {
+      raw = Object.assign({}, raw, { owner: raw.holder });
+    }
 
     const item = {
       id: typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 40) : U.uid(kind.id),
@@ -135,7 +167,9 @@ VD.store = (function () {
       usage: cleanUsage(raw.usage),
       // Última vez que se guardó desde el formulario (los botones rápidos
       // —Usado, Hecha hoy…— no cuentan): para la marca «Editado».
-      editedAt: U.isValidKey(raw.editedAt) ? raw.editedAt : null
+      editedAt: U.isValidKey(raw.editedAt) ? raw.editedAt : null,
+      // Cuándo apuntaste el espacio usado de la nube: para «medido hace 3 meses».
+      storageAt: U.isValidKey(raw.storageAt) ? raw.storageAt : null
     };
     kind.fields.forEach(function (f) { item[f.key] = cleanField(f, raw[f.key]); });
 
@@ -176,6 +210,12 @@ VD.store = (function () {
         density: DENSITIES.indexOf(s.density) >= 0 ? s.density : 'comfy',
         tileSize: TILE_SIZES.indexOf(s.tileSize) >= 0 ? s.tileSize : 'normal',
         discreet: s.discreet === 'on' ? 'on' : 'off',          // modo discreto: difumina importes y correos
+        contrast: s.contrast === 'on' ? 'on' : 'off',          // alto contraste: textos y bordes más marcados
+        fillBar: s.fillBar !== false,                          // barra de «completo» en las filas
+        // Cambios guardados desde la última copia exportada (el puntito de la cabecera).
+        unsaved: Number.isInteger(s.unsaved) && s.unsaved > 0 ? Math.min(s.unsaved, 99999) : 0,
+        trip: cleanTrip(s.trip),
+        dataMap: cleanDataMap(s.dataMap),
         todayStrip: s.todayStrip !== false,                    // franja «Hoy» del Resumen
         legacyContact: typeof s.legacyContact === 'string' ? s.legacyContact.trim().slice(0, 200) : '',
         legacyNote: typeof s.legacyNote === 'string' ? s.legacyNote.trim().slice(0, 1500) : '',
@@ -696,8 +736,14 @@ VD.store = (function () {
     });
   }
 
-  /** Persiste y avisa. */
+  /** Un cambio más en los datos desde la última copia. */
+  function countChange(n) {
+    if (state) state.settings.unsaved = Math.min(99999, (state.settings.unsaved || 0) + (n || 1));
+  }
+
+  /** Persiste y avisa. Los cambios en los datos (no los ajustes) cuentan para «sin copia». */
   function commit(event, payload) {
+    if (event === 'items') countChange(1);
     save();
     emit(event || 'change', payload);
   }
@@ -771,6 +817,8 @@ VD.store = (function () {
       updatedAt: today
     }));
     if (!item) return null;
+    // Espacio de la nube: la fecha en que lo mediste, para «hace 3 meses».
+    if (typeof item.storageUsed === 'number' && (!prev || prev.storageUsed !== item.storageUsed)) item.storageAt = today;
 
     if (prev) list[index] = item;
     else list.push(item);
@@ -907,6 +955,7 @@ VD.store = (function () {
       }
     });
 
+    countChange(added + updated);
     save(true);
     emit('replace');
     return { added: added, updated: updated };
@@ -923,6 +972,7 @@ VD.store = (function () {
 
   function markExported() {
     state.settings.lastExport = U.todayKey();
+    state.settings.unsaved = 0;
     commit('settings');
   }
 
@@ -975,9 +1025,12 @@ VD.store = (function () {
     const incoming = Math.floor(Number(raw && raw.version)) || 1;
     // La fecha de la última copia es de este navegador, no de la copia.
     const lastExport = state.settings.lastExport;
+    const unsaved = state.settings.unsaved;
     state = cleanState(raw);
     migrate(incoming);
     state.settings.lastExport = lastExport;
+    // Lo de este navegador ha cambiado entero: cuenta como cambio sin copia.
+    state.settings.unsaved = Math.min(99999, unsaved + 1);
     save(true);
     emit('replace');
   }

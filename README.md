@@ -2,10 +2,11 @@
 
 Tus suscripciones, cuentas, apps, dispositivos, licencias, copias de seguridad y webs en un solo sitio, enlazados entre sí, con el gasto total, lo que vence en los próximos 30 días, qué cuentas no tienen verificación en dos pasos, qué copias tocan y cómo va el cambio de móvil. HTML, CSS y JavaScript vanilla: sin dependencias, sin build, offline, con los datos en `localStorage`.
 
-**Versión documentada: 2.12.0** (03-12-2026) · esquema de datos **1**.
+**Versión documentada: 2.13.0** (18-12-2026) · esquema de datos **1**.
 
 | Versión | Cambios |
 |---|---|
+| 2.13.0 | **Entras con Google, Apple…**: campo *Cómo entras* en las cuentas, etiqueta azul «Con Google» (o «Sin Google») en cada fila y tarjeta «Si pierdes tu cuenta de Google, caen estas N» con cómo está protegida esa cuenta. **Bajas en curso**: fecha en que pediste la baja, si te la confirmaron y el último cobro; si pasa y sigue activa, «¿Te han vuelto a cobrar?». **Espacio en la nube**: GB usados y totales con barra, aviso al 90 % y aviso si pagas dos nubes. **Mapa de tus datos**: dónde están tus fotos, contactos, documentos, chats y contraseñas y si tienen copia. **De quién es** en todas las secciones, con filtro y agrupación. **Cambios sin copia**: puntito en la cabecera que hace la copia. **Alto contraste** en *Ajustes → Apariencia*. **Antes de un viaje**: documentos que caducan antes de volver y lista para marcar. **Limpieza de cuentas** una a una. **Pulsación larga** en una fila (Editar, Duplicar, Archivar, Copiar usuario, Abrir web). **Botones grandes** arriba en la ficha. **Barra de «completo»** en cada fila. **Iconos propios** en SVG. **Dos columnas** en tablet y ordenador (lista y ficha al lado) |
 | 2.12.0 | Sección **Documentos** (DNI, pasaporte, carnet, certificado digital… con aviso 3 meses antes de caducar; sin números). **Último cambio de contraseña** en las cuentas (aviso al año en las importantes, botón «He cambiado la contraseña hoy»). **Cambio de correo**: lista de todo lo que usa el correo antiguo y «✓ Pasada» lo cambia al nuevo. **¿Tienes cuenta en…?**: 97 servicios habituales en España para descubrir cuentas olvidadas. **Agrupar las listas** por categoría, correo, estado, método de pago o sin grupos. **Barra inferior** opcional en el móvil. Marca **Nuevo / Editado** de esta semana. **Arrastrar para ordenar** en *Ajustes → Resumen*. Categorías de cuenta nuevas: viajes y suministros |
 | 2.11.0 | **¿Las usas?**: una pregunta al mes por suscripción (Sí / No); con 2 meses sin usarla, sugiere la baja con lo que ahorrarías, y la ficha enseña el historial. **Salud digital**: nota de 0 a 100 (verificación, recuperación, correos, copias, copia de la app y revisión) con las tareas que más suman. **¿Y si pierdo el móvil?**: pasos en orden y qué cuentas dependen del teléfono. **Legado digital**: campo *Si me pasa algo* en las cuentas, persona de confianza y página imprimible. **Franja «Hoy»** arriba del Resumen. **Modo discreto** (difumina importes, correos y notas; 👁 los enseña). **Tema automático** como el del móvil |
 | 2.10.0 | **Usado y Cargado solo donde hacen falta**: campo *Seguimiento de uso y carga* en dispositivos (automático según el tipo, uso y carga, solo uso, solo carga o nada). Un monitor o un router ya no llevan botones ni avisos. Tipo nuevo **Monitores y periféricos** |
@@ -39,6 +40,7 @@ icon-maskable-512.png  Android, a sangre
 css/styles.css         Estilos en 13 secciones; tokens en :root
 js/utils.js            Fechas, dinero, DOM, catálogos, KINDS y LA VERSIÓN
 js/logos.js            Logos de marca (Simple Icons, CC0) y cómo encontrar el de cada elemento
+js/icons.js            Iconos de línea propios (SVG) para secciones, menús y botones
 js/store.js            localStorage: carga, saneado, migraciones y escritura
 js/calc.js             Gasto, próximos cobros, caducidades, seguridad, copias y cambios de equipo
 js/sheet.js            Formato Excel: columnas, plantilla y lectura de lo pegado o importado
@@ -46,13 +48,28 @@ js/ui.js               Todo lo que toca el DOM
 js/app.js              Eventos, exportación/importación y arranque
 ```
 
-Orden de carga = orden de dependencia: `utils → logos → store → calc → sheet → ui → app`.
+Orden de carga = orden de dependencia: `utils → logos → icons → store → calc → sheet → ui → app`.
 
 ## Pantallas
 
 **Resumen (el menú).** Arriba, el **buscador global**: busca en todas las secciones a la vez (archivados incluidos, marcados como tal) y, mientras tiene texto, sustituye al resto del Resumen por los resultados. `#trabajo` filtra por etiqueta y se combina con texto (`#trabajo google`); Esc lo vacía. Debajo, un recuadro por sección con su dato principal (gasto al mes, cuentas sin verificación, apps migradas…); tocarlo abre la sección. No hay barra de navegación: cada sección vuelve con ‹ (o con el botón atrás del móvil) y el logo de la cabecera también lleva aquí. Si hay apps apuntadas, debajo sale **Cambio de móvil**: cuántas están migradas, una barra de progreso y la lista de las que faltan (primero las instaladas a medias). Cuando están todas, aparece *Empezar otro cambio de móvil*, que las devuelve a «Pendiente». Después, el gasto al mes y al año de las suscripciones activas (más el coste anual de los dominios, prorrateado), desglosado por categoría. Debajo, lo que pasa en los próximos 30 días: cobros, pruebas gratis que acaban, renovaciones, dominios y licencias que caducan y garantías que se acaban. Después, cuántas cuentas no tienen verificación en dos pasos (empezando por las importantes) y, solo si hay algo que hacer, las copias de seguridad que tocan y las cuentas para borrar.
 
 **Tarjetas nuevas del Resumen (2.6.0).** **🎁 Pruebas gratis**: cada prueba en curso con los días que quedan y lo que costará, y un botón 📅 para el calendario; también las que acabaron hace menos de una semana y siguen activas («ya cobra · ¿te diste de baja?»). **Revisión trimestral**: cuántas cosas llevan más de 3 meses sin tocarse y *Empezar la revisión*, que las enseña una a una con *Sigue igual*, *Editar*, *Archivar* y *Saltar*; ✕ la deja en pausa. **Tus correos**: cada email con cuántas cosas dependen de él, cuántas importantes y si el propio correo tiene verificación en dos pasos; tocarlo busca ese email en todo. **Dispositivos parados**: lo guardado o sin usar en 6 meses, con dónde está y su valor sumado. Todas salen solo cuando tienen algo, y se ordenan u ocultan en *Ajustes → Resumen*. La cifra del **Gasto** es más pequeña y no cuenta las pruebas en curso (las enseña aparte).
+
+**Novedades de la 2.13.0.**
+- **Cómo entras** (cuentas): *Usuario y contraseña propios*, *Con Google*, *Con Apple*, *Con Facebook*, *Con Microsoft* u *Otra cuenta*. En la fila, «Con Google» va en azul y «Sin Google» en verde; en la ficha, si no lo has dicho, sale «Cómo entras: sin indicar». En las apps cuenta el campo *Cómo se entra*. La tarjeta **Entras con Google, Apple…** lista lo que depende de cada una y dice si tu propia cuenta de Google (la que se llama Google o Gmail) tiene verificación y recuperación; la ficha de esa cuenta enseña «Si pierdes esta cuenta, caen estas N». Las listas de cuentas y apps se pueden agrupar por *Cómo entras*.
+- **Bajas en curso** (suscripciones): *Pediste la baja el*, *Te han confirmado la baja* y *Último cobro esperado*. En la ficha, *He pedido la baja hoy* apunta la fecha. La tarjeta enseña cada baja con *Confirmada* y *De baja* (la pausa); si el último cobro ya pasó y sigue activa, sale en rojo «¿Te han vuelto a cobrar?» y en la franja *Hoy*.
+- **Espacio en la nube**: *Espacio usado* y *Espacio total* (GB) en suscripciones y cuentas. La tarjeta pone una barra por nube (ámbar desde el 75 %, roja desde el 90 %), cuándo lo mediste, y avisa si pagas más de una nube de «Nube y almacenamiento».
+- **Mapa de tus datos** (*Ajustes → Fichas y listas* o la tarjeta): para fotos, contactos, documentos, chats y contraseñas eliges dónde están y la app mira qué copias los cubren por su categoría («Tus fotos y vídeos solo están en el móvil, sin copia»). Se guarda en los ajustes.
+- **De quién es**: campo en todas las secciones (vacío = tuyo; sustituye al «De quién» de Documentos, que se pasa solo). Filtro *Todo · Tuyo · Ana…* encima de la lista y agrupación *De quién es*.
+- **Cambios sin copia**: el contador sube con cada cambio en los datos y vuelve a cero al exportar una copia; tocarlo la hace (Drive en el móvil, descarga en el ordenador).
+- **Alto contraste** y **Barra de «completo»** en *Ajustes → Apariencia*. La barra se llena con lo apuntado de `U.KEY_FIELDS` (en cuentas: usuario, cómo entras, recuperación y verificación).
+- **Antes de un viaje**: fechas de ida y vuelta y «Salgo de la UE». Documentos (DNI, pasaporte, carnet, tarjeta sanitaria, seguros) en rojo si caducan antes de volver; el pasaporte, en ámbar si caduca menos de 6 meses después. Lista para marcar con dispositivos en uso y sus accesorios, apps de *Transporte y viajes*, cuentas de *Viajes* y lo de siempre. Lo marcado se guarda hasta *Empezar otro viaje*. Si el viaje es en 2 semanas o menos, sale en la franja *Hoy*.
+- **Limpieza de cuentas**: las no importantes que no has revisado ni editado en un año, una a una: *Sí, la uso* (revisada), *No: a borrar* (pasa a *Cuentas para borrar*) o *Saltar*.
+- **Pulsación larga** (o clic derecho) en una fila: Editar, Duplicar, Archivar, Copiar usuario y Abrir web.
+- **Ficha**: *Abrir web*, *Darse de baja* y *Copiar usuario* en botones grandes arriba.
+- **Dos columnas** desde 1024 px de ancho: en una lista, la ficha se abre a la derecha sin ventana encima y la fila abierta queda marcada.
+- **Iconos propios** (`js/icons.js`): secciones, barra inferior, menú del +, Ajustes, estados vacíos y el ojo del modo discreto. Las categorías siguen con emoji porque van dentro de desplegables.
 
 **Documentos.** DNI, pasaporte, carnet de conducir, certificado digital, tarjeta sanitaria, seguros… con de quién es, cuándo caduca y se expidió, dónde está, cómo se renueva y la web para pedir cita. Sin número del documento: no hace falta. Avisa en *Próximos 30 días* desde **3 meses antes** de caducar (las citas tardan) y hasta un mes después. Sale también en la ficha de emergencia.
 
@@ -156,9 +173,9 @@ Cada lista se agrupa por categoría en el orden del catálogo, y a partir de 6 e
 
 | Dónde | Qué |
 |---|---|
-| `js/utils.js` | `VERSION = '2.12.0'` y `BUILD_DATE` — la fuente de verdad |
-| `sw.js` | `CACHE = 'vida-digital-v2.12.0'` |
-| `index.html` | `<html data-build="2.12.0">` |
+| `js/utils.js` | `VERSION = '2.13.0'` y `BUILD_DATE` — la fuente de verdad |
+| `sw.js` | `CACHE = 'vida-digital-v2.13.0'` |
+| `index.html` | `<html data-build="2.13.0">` |
 
 Si no coinciden, la app avisa al arrancar de que el navegador ha mezclado versiones.
 

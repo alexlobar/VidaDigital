@@ -15,8 +15,14 @@ VD.ui = (function () {
   const el = U.createEl;
 
   const VIEWS = ['home', 'subs', 'accounts', 'apps', 'programs', 'devices', 'licenses', 'docs', 'copies', 'webs', 'settings',
-                 'emergency', 'lost', 'legacy', 'emailmove', 'discover'];
-  const PAGE_VIEWS = ['settings', 'emergency', 'lost', 'legacy', 'emailmove', 'discover'];   // sin botón + flotante
+                 'emergency', 'lost', 'legacy', 'emailmove', 'discover', 'trip', 'datamap', 'tidy'];
+  const PAGE_VIEWS = ['settings', 'emergency', 'lost', 'legacy', 'emailmove', 'discover',
+                      'trip', 'datamap', 'tidy'];   // sin botón + flotante
+
+  /** Icono de línea propio (icons.js); si no existe, nada. */
+  function icon(name, cls) {
+    return VD.icons ? VD.icons.svg(name, cls) : null;
+  }
 
   /* Las dos listas de cambio de equipo: misma lógica, distinto texto. */
   const MIGRATIONS = {
@@ -31,6 +37,7 @@ VD.ui = (function () {
   const ALWAYS_CARDS = ['spend', 'upcoming', 'security'];
 
   const tagFilter = {};      // tipo → etiqueta elegida en su lista
+  const ownerFilter = {};    // tipo → de quién: '' todo, '-' lo tuyo, o la persona
   const showArchived = {};   // tipo → si la lista enseña los archivados
   const THEME_COLOR = { dark: '#0d1117', light: '#f5f7fb' };
   const fmtMonth = new Intl.DateTimeFormat('es-ES', { month: 'short' });
@@ -80,7 +87,11 @@ VD.ui = (function () {
       'btnReveal', 'todayStrip', 'healthCard', 'healthScore', 'healthLabel', 'healthParts', 'healthTasks',
       'usageCard', 'usageLine', 'usageIdle', 'usageList', 'setDiscreet', 'setTodayStrip',
       'lostBody', 'legacyBody', 'legacyContact', 'legacyNote',
-      'dock', 'dockPicks', 'setDock', 'moveFrom', 'moveTo', 'moveBody', 'discoverBody', 'discoverCount'
+      'dock', 'dockPicks', 'setDock', 'moveFrom', 'moveTo', 'moveBody', 'discoverBody', 'discoverCount',
+      'cancelsCard', 'cancelsLine', 'cancelsList', 'cloudCard', 'cloudLine', 'cloudList',
+      'signinCard', 'signinLine', 'signinList', 'datamapCard', 'datamapLine', 'datamapList',
+      'tidyCard', 'tidyLine', 'btnTidy', 'tripBody', 'datamapBody', 'tidyBody',
+      'setContrast', 'setFillBar', 'btnUnsaved', 'detailActions', 'rowMenu', 'ownerList'
     ];
     // Todas las listas comparten estructura: sus ids salen del catálogo.
     U.KINDS.forEach(function (k) {
@@ -145,7 +156,24 @@ VD.ui = (function () {
       els.importKind.appendChild(el('option', { value: k.id, text: k.name }));
     });
 
+    // Los <span data-icon> del HTML: iconos propios en vez de emojis.
+    if (VD.icons) VD.icons.hydrate(document);
+
+    // La ficha se puede cerrar por su cuenta (Esc, «Hecho»): se limpia el modo «al lado».
+    els.detailModal.addEventListener('close', function () {
+      delete document.documentElement.dataset.side;
+      els.detailModal.classList.remove('modal--side');
+      markSelected();
+    });
+    // Pasar de ancho a estrecho con la ficha al lado: se cierra.
+    if (SIDE_MQ && SIDE_MQ.addEventListener) {
+      SIDE_MQ.addEventListener('change', function () {
+        if (!SIDE_MQ.matches && document.documentElement.dataset.side === 'on') closeDetail();
+      });
+    }
+
     initSwipe();
+    initLongPress();
     buildFolds();
     buildCardFolds();
     initLayoutDrag();
@@ -208,7 +236,7 @@ VD.ui = (function () {
         'aria-label': 'Fijar arriba y abierto: ' + f.name, title: 'Fijar arriba', text: '📌'
       });
       summary.textContent = '';
-      summary.appendChild(el('span', { class: 'fold__icon fold__icon--' + f.tone, 'aria-hidden': 'true', text: f.icon }));
+      summary.appendChild(el('span', { class: 'fold__icon fold__icon--' + f.tone, 'aria-hidden': 'true' }, [icon(f.glyph)]));
       summary.appendChild(el('span', { class: 'fold__txt' }, [el('h2', { class: 'card__title', text: f.name }), sum]));
       summary.appendChild(pin);
       folds[f.id] = { node: node, sum: sum, pin: pin };
@@ -237,14 +265,15 @@ VD.ui = (function () {
       apariencia: [{ auto: 'Tema automático', light: 'Tema claro', dark: 'Tema oscuro' }[s.theme], accent ? accent.name : '',
                    { grande: 'menú grande', normal: 'menú normal', pequeno: 'menú pequeño' }[s.tileSize],
                    s.density === 'compact' ? 'listas compactas' : 'listas cómodas',
-                   s.discreet === 'on' ? 'modo discreto' : ''].filter(Boolean).join(' · '),
+                   s.discreet === 'on' ? 'modo discreto' : '',
+                   s.contrast === 'on' ? 'alto contraste' : ''].filter(Boolean).join(' · '),
       resumen: count(s.homeSections, U.KINDS.length) + ' de ' + U.KINDS.length + ' secciones · ' +
                count(s.homeCards, U.HOME_CARDS.length) + ' de ' + U.HOME_CARDS.length + ' tarjetas' +
                (s.todayStrip ? ' · franja Hoy' : ''),
       contrasena: !S.cryptoAvailable() ? 'No disponible en este navegador'
                 : enc ? '🔒 Activada: datos y copias cifrados' : 'Sin contraseña: tus datos no van cifrados',
       emergencia: mails || important
-        ? ['Emergencia, móvil perdido y legado',
+        ? ['Emergencia, móvil perdido, legado, viaje y mapa',
            mails ? mails + (mails === 1 ? ' correo' : ' correos') : '',
            important ? important + (important === 1 ? ' cuenta importante' : ' cuentas importantes') : ''].filter(Boolean).join(' · ')
         : '',
@@ -351,10 +380,104 @@ VD.ui = (function () {
 
     window.addEventListener('click', function (e) {
       if (Date.now() > swallowClickUntil) return;
+      // Lo que se toca dentro del menú de la fila sí cuenta (con ratón no
+      // hay clic al soltar, y el primero sería ya el de una opción).
+      if (e.target.closest && e.target.closest('#rowMenu')) return;
       swallowClickUntil = 0;
       e.stopPropagation();
       e.preventDefault();
     }, true);
+  }
+
+  /* ── Pulsación larga en una fila ──────────────────────────
+     Medio segundo con el dedo quieto (o clic derecho con ratón): un
+     menú con Editar, Duplicar, Archivar, Copiar usuario y Abrir web,
+     sin abrir la ficha. ───────────────────────────────────── */
+
+  const LONG_MS = 500;
+  let press = null;
+
+  function initLongPress() {
+    const cancel = function () {
+      if (press) { clearTimeout(press.timer); press = null; }
+    };
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' || !e.isPrimary) return;
+      const row = e.target.closest('.item-row[data-swipe-id]');
+      // Los botones pequeños de la fila (✓, Hoy, ↗) van a lo suyo.
+      if (!row || !e.target.closest('.item')) return;
+      cancel();
+      press = { row: row, x: e.clientX, y: e.clientY, pid: e.pointerId };
+      press.timer = setTimeout(function () {
+        const p = press;
+        press = null;
+        if (!p || swipe) return;
+        swallowClickUntil = Date.now() + 800;     // el clic al soltar no abre la ficha
+        openRowMenu(p.row.dataset.swipeKind, p.row.dataset.swipeId, p.x, p.y);
+      }, LONG_MS);
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (press && e.pointerId === press.pid && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel();
+    });
+    document.addEventListener('pointerup', cancel);
+    document.addEventListener('pointercancel', cancel);
+    window.addEventListener('scroll', cancel, { passive: true });
+
+    // Clic derecho (y la pulsación larga de Android, que también lo lanza).
+    document.addEventListener('contextmenu', function (e) {
+      const row = e.target.closest('.item-row[data-swipe-id]');
+      if (!row || !e.target.closest('.item')) return;
+      e.preventDefault();
+      cancel();
+      if (!els.rowMenu.hidden && els.rowMenu.dataset.for === row.dataset.swipeKind + ':' + row.dataset.swipeId) return;
+      swallowClickUntil = Date.now() + 800;
+      openRowMenu(row.dataset.swipeKind, row.dataset.swipeId, e.clientX, e.clientY);
+    });
+
+    document.addEventListener('pointerdown', function (e) {
+      if (!els.rowMenu.hidden && !e.target.closest('#rowMenu')) closeRowMenu();
+    }, true);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !els.rowMenu.hidden) { e.preventDefault(); closeRowMenu(); }
+    });
+  }
+
+  function openRowMenu(kindId, id, x, y) {
+    const it = S.getItem(kindId, id);
+    if (!it) return;
+    const m = els.rowMenu;
+    const user = it.user || it.account || '';
+    const web = U.safeUrl(it.url);
+    const act = function (name, glyph, text) {
+      return el('button', { type: 'button', class: 'row-menu__item', role: 'menuitem',
+                            'data-row-act': name, 'data-row-kind': kindId, 'data-row-id': id }, [icon(glyph), el('span', { text: text })]);
+    };
+    m.textContent = '';
+    m.dataset.for = kindId + ':' + id;
+    m.appendChild(el('p', { class: 'row-menu__title', text: it.name }));
+    m.appendChild(act('edit', 'edit', 'Editar'));
+    m.appendChild(act('duplicate', 'duplicate', 'Duplicar'));
+    m.appendChild(act('archive', 'archive', it.archived ? 'Desarchivar' : 'Archivar'));
+    if (user) m.appendChild(act('copy', 'copy', 'Copiar usuario'));
+    if (web) {
+      m.appendChild(el('a', { class: 'row-menu__item', role: 'menuitem', href: web, target: '_blank', rel: 'noopener noreferrer',
+                              'data-row-close': '' }, [icon('external'), el('span', { text: 'Abrir web' })]));
+    }
+    m.hidden = false;
+    // Donde se pulsó, sin salirse de la pantalla.
+    const w = m.offsetWidth;
+    const h = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + 'px';
+    const first = m.querySelector('.row-menu__item');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  function closeRowMenu() {
+    if (!els.rowMenu || els.rowMenu.hidden) return;
+    els.rowMenu.hidden = true;
+    els.rowMenu.textContent = '';
+    delete els.rowMenu.dataset.for;
   }
 
   /** Lo que hace deslizar a la derecha en una fila, o '' si nada. */
@@ -385,6 +508,9 @@ VD.ui = (function () {
     // en Ajustes no hay nada que añadir.
     els.fab.hidden = PAGE_VIEWS.indexOf(name) >= 0;
     toggleFabMenu(false);
+    closeRowMenu();
+    // Ficha al lado (pantalla ancha): fuera de una lista no tiene sitio.
+    if (isSideDetail() && name !== detailKind) closeDetail();
     window.scrollTo(0, 0);
     return name;
   }
@@ -406,10 +532,12 @@ VD.ui = (function () {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
 
-  function applyTheme(theme, accentId, density, discreet) {
+  function applyTheme(theme, accentId, density, discreet, contrast) {
     const root = document.documentElement;
     theme = resolveTheme(theme);
     root.dataset.theme = theme;
+    // Alto contraste: textos más fuertes y bordes marcados (CSS, sección 11t).
+    root.dataset.contrast = contrast === 'on' ? 'on' : 'off';
     root.dataset.density = density === 'compact' ? 'compact' : 'comfy';
     // Modo discreto: el CSS difumina importes, correos y notas; 👁 los enseña.
     root.dataset.discreet = discreet === 'on' ? 'on' : 'off';
@@ -435,7 +563,9 @@ VD.ui = (function () {
     els.btnReveal.setAttribute('aria-pressed', on ? 'true' : 'false');
     els.btnReveal.setAttribute('aria-label', on ? 'Volver a difuminar' : 'Mostrar importes y correos');
     els.btnReveal.title = on ? 'Volver a difuminar' : 'Mostrar lo difuminado';
-    els.btnReveal.textContent = on ? '🙈' : '👁';
+    els.btnReveal.textContent = '';
+    els.btnReveal.appendChild(icon('eye'));
+    els.btnReveal.classList.toggle('is-on', !!on);
   }
 
   function isRevealed() { return !!document.documentElement.dataset.reveal; }
@@ -452,7 +582,7 @@ VD.ui = (function () {
       els.fabMenu.textContent = '';
       U.KINDS.filter(function (k) { return hidden.indexOf(k.id) < 0; }).forEach(function (k) {
         els.fabMenu.appendChild(el('button', { type: 'button', class: 'fab-menu__item', 'data-add': k.id }, [
-          el('span', { 'aria-hidden': 'true', text: k.icon }), k.add
+          el('span', { class: 'fab-menu__icon', 'aria-hidden': 'true' }, [icon(k.id)]), k.add
         ]));
       });
     }
@@ -755,8 +885,22 @@ VD.ui = (function () {
     if (soon && visible('trialsCard')) {
       chips.push({ icon: '🎁', text: soon + (soon === 1 ? ' prueba acaba' : ' pruebas acaban') + ' esta semana', to: 'trialsCard', tone: 'danger' });
     }
+    const charged = C.cancels(state, today).filter(function (x) { return x.st.state === 'charged'; }).length;
+    if (charged && visible('cancelsCard')) {
+      chips.push({ icon: '⚠️', text: charged === 1 ? '¿Te han vuelto a cobrar?' : charged + ' bajas siguen activas', to: 'cancelsCard', tone: 'danger' });
+    }
     const late = C.copies(state, today).late;
     if (late) chips.push({ icon: '💾', text: late + (late === 1 ? ' copia atrasada' : ' copias atrasadas'), view: 'copies', tone: 'danger' });
+    const full = C.clouds(state, today).full.length;
+    if (full && visible('cloudCard')) {
+      chips.push({ icon: '☁️', text: full === 1 ? 'Una nube casi llena' : full + ' nubes casi llenas', to: 'cloudCard', tone: 'danger' });
+    }
+    // Un viaje en las próximas 2 semanas: lo que queda por revisar.
+    const trip = C.trip(state, today);
+    if (trip.days !== null && trip.days >= 0 && trip.days <= 14) {
+      chips.push({ icon: '🧳', text: trip.days === 0 ? 'Te vas hoy' : 'Viaje ' + (trip.days === 1 ? 'mañana' : 'en ' + trip.days + ' días'),
+                   view: 'trip', tone: trip.docs.some(function (d) { return d.st.tone === 'danger'; }) ? 'danger' : '' });
+    }
 
     // Lo que se cobra de aquí a fin de mes (sin las pruebas en curso).
     const d = U.fromKey(today);
@@ -781,6 +925,190 @@ VD.ui = (function () {
       strip.appendChild(el('button', attrs, [el('span', { 'aria-hidden': 'true', text: c.icon }), el('span', { text: c.text })]));
     });
     strip.hidden = !strip.firstChild;
+  }
+
+  /** ["A", "B", "C"] → "A, B y C". */
+  function listY(names) {
+    return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1];
+  }
+
+  /* ── Bajas en curso ───────────────────────────────────────
+     Pedida, confirmada y último cobro. Si el último cobro ya pasó y
+     sigue activa: «¿Te han vuelto a cobrar?». ───────────────── */
+
+  function renderCancels(state, today, many) {
+    const cc = C.cancels(state, today);
+    els.cancelsCard.hidden = !cc.length;
+    els.cancelsList.textContent = '';
+    if (!cc.length) return;
+    const charged = cc.filter(function (x) { return x.st.state === 'charged'; }).length;
+    const waiting = cc.filter(function (x) { return x.st.state === 'waiting'; }).length;
+    cardPeek.cancels = charged ? '⚠️ ' + many(charged, 'sigue activa', 'siguen activas') : many(cc.length, 'baja en curso', 'bajas en curso');
+    els.cancelsLine.textContent = [
+      charged ? '⚠️ ' + (charged === 1 ? 'Una ya pasó su último cobro y sigue activa' : charged + ' ya pasaron su último cobro y siguen activas') +
+                ': ¿te han vuelto a cobrar? Míralo en el banco.' : '',
+      waiting ? (waiting === 1 ? 'Una' : waiting) + ' sin confirmación: guarda el correo o la captura de la baja.' : '',
+      'Cuando ya no esté activa, pulsa «De baja».'
+    ].filter(Boolean).join(' ');
+    cc.forEach(function (x) {
+      const it = x.item;
+      const meta = ['Pedida ' + relative(today, it.cancelAsked)];
+      if (it.lastCharge) meta.push((it.lastCharge < today ? 'el último cobro era el ' : 'último cobro el ') + U.formatDate(it.lastCharge));
+      else meta.push('sin fecha de último cobro');
+      meta.push(x.st.text);
+      els.cancelsList.appendChild(el('li', { class: 'event-row' }, [
+        rowButton('subs', it, null, meta.join(' · '), x.st.tone === 'ok' ? '' : x.st.tone),
+        el('span', { class: 'item__pair' }, [
+          it.cancelConfirmed ? null : el('button', {
+            type: 'button', class: 'item__mini', 'data-cancel-confirm': it.id,
+            title: 'Ya me han confirmado la baja', 'aria-label': 'Baja confirmada: ' + it.name
+          }, [icon('check'), el('span', { text: 'Confirmada' })]),
+          el('button', {
+            type: 'button', class: 'item__mini item__mini--ok', 'data-cancel-done': it.id,
+            title: 'Ya no está activa: marcarla como dada de baja', 'aria-label': 'Ya está de baja: ' + it.name
+          }, [icon('cancel'), el('span', { text: 'De baja' })])
+        ])
+      ]));
+    });
+  }
+
+  /* ── Espacio en la nube ───────────────────────────────────
+     Una barra por nube (GB usados de los totales), roja al 90 %, y
+     el aviso si pagas más de una. ───────────────────────────── */
+
+  function meter(pct) {
+    const tone = pct >= C.CLOUD_FULL ? 'danger' : pct >= 75 ? 'warn' : 'ok';
+    return el('span', { class: 'meter meter--' + tone, 'aria-hidden': 'true' }, [
+      el('span', { class: 'meter__fill', '--w': Math.min(100, Math.max(0, pct)) + '%' })
+    ]);
+  }
+
+  /** "12,4 de 15 GB · medido hace 2 meses" o lo que falta apuntar. */
+  function storageText(it, st, today) {
+    if (!st) return 'Apunta el espacio total y el usado (en GB)';
+    if (st.used === null) return 'Apunta cuánto usas de ' + U.formatNum(st.total) + ' GB';
+    return U.formatNum(st.used) + ' de ' + U.formatNum(st.total) + ' GB' +
+           (it.storageAt ? ' · medido ' + relative(today, it.storageAt) : '');
+  }
+
+  function cloudRow(x, today) {
+    const st = x.st;
+    const meta = [storageText(x.item, st, today)];
+    if (x.kind === 'subs' && C.myAmount(x.item)) meta.push(U.money(C.monthly(x.item)) + ' al mes');
+    if (x.kind === 'accounts') meta.push('gratis con la cuenta');
+    return el('button', { type: 'button', class: 'cloud-row', 'data-kind': x.kind, 'data-id': x.item.id }, [
+      logoEl(x.item, 'sm'),
+      el('span', { class: 'cloud-row__body' }, [
+        el('span', { class: 'cloud-row__top' }, [
+          el('span', { class: 'cloud-row__name', text: x.item.name }),
+          el('span', { class: 'cloud-row__pct' + (st && st.full ? ' cloud-row__pct--full' : ''),
+                       text: st && st.pct !== null ? st.pct + ' %' : '—' })
+        ]),
+        st && st.pct !== null ? meter(st.pct) : null,
+        el('span', { class: 'cloud-row__meta', text: meta.join(' · ') })
+      ])
+    ]);
+  }
+
+  function renderCloud(state, today, many) {
+    const cl = C.clouds(state, today);
+    els.cloudCard.hidden = !cl.items.length;
+    els.cloudList.textContent = '';
+    if (!cl.items.length) return;
+    const parts = [];
+    if (cl.full.length) {
+      parts.push('⚠️ ' + listY(cl.full.map(function (x) { return x.item.name; })) +
+                 (cl.full.length === 1 ? ' está' : ' están') + ' casi llena' + (cl.full.length === 1 ? '' : 's') +
+                 ': libera espacio o te quedarás sin copias.');
+    }
+    if (cl.paid.length >= 2) {
+      parts.push('💸 Pagas ' + cl.paid.length + ' nubes (' + listY(cl.paid.map(function (s) { return s.name; })) + '): ' +
+                 U.money(cl.paidMonth) + ' al mes. ¿Podrías quedarte con una?');
+    }
+    const unknown = cl.unknown.length;
+    if (unknown) parts.push(unknown === 1 ? 'A una le falta el espacio usado: edítala y pon los GB.' : 'A ' + unknown + ' les falta el espacio usado: edítalas y pon los GB.');
+    els.cloudLine.textContent = parts.join(' ') || '✅ Todas con sitio de sobra.';
+    cardPeek.cloud = cl.full.length ? '⚠️ ' + many(cl.full.length, 'casi llena', 'casi llenas')
+                   : cl.paid.length >= 2 ? '💸 Pagas ' + cl.paid.length + ' nubes' : many(cl.items.length, 'nube', 'nubes');
+    cl.items.forEach(function (x) { els.cloudList.appendChild(el('li', null, [cloudRow(x, today)])); });
+  }
+
+  /* ── Entras con Google, Apple… ────────────────────────────
+     «Si pierdes tu cuenta de Google, caen estas N», con cómo está
+     protegida esa cuenta. ─────────────────────────────────── */
+
+  function renderSignin(state, many) {
+    const groups = C.signins(state);
+    const unknown = C.signinUnknown(state).length;
+    els.signinCard.hidden = !groups.length && !unknown;
+    els.signinList.textContent = '';
+    if (els.signinCard.hidden) return;
+    els.signinLine.textContent = groups.length
+      ? 'Lo que abres con otra cuenta depende de ella: si la pierdes, lo pierdes también.'
+      : 'Di en cada cuenta cómo entras (con Google, con Apple, con su contraseña…) y aquí verás qué depende de qué.';
+    groups.forEach(function (g) {
+      const p = g.provider;
+      const own = g.own;
+      const tone = !own ? 'warn' : own.twofa === 'no' ? 'danger' : !own.recovery ? 'warn' : 'ok';
+      const ownText = !own ? 'No tienes apuntada tu cuenta de ' + p.name + ': apúntala para vigilarla.'
+        : own.twofa === 'no' ? '⚠️ Tu cuenta de ' + p.name + ' no tiene verificación en dos pasos.'
+        : !own.recovery ? '⚠️ Tu cuenta de ' + p.name + ' no tiene forma de recuperación apuntada.'
+        : '✅ Tu cuenta de ' + p.name + ' tiene verificación y recuperación.';
+      const deps = g.accounts.map(function (a) { return { kind: 'accounts', item: a }; })
+        .concat(g.apps.map(function (a) { return { kind: 'apps', item: a }; }));
+      els.signinList.appendChild(el('li', { class: 'signin' }, [
+        el('div', { class: 'signin__head' }, [
+          logoEl({ name: p.name, logo: p.logo }, 'sm'),
+          el('span', { class: 'signin__title', text: 'Si pierdes tu cuenta de ' + p.name + ', ' +
+                                                     (g.total === 1 ? 'cae esta' : 'caen estas ' + g.total) })
+        ]),
+        el('div', { class: 'detail__chips' }, deps.map(function (d) {
+          return el('button', { type: 'button', class: 'link-chip', 'data-detail-kind': d.kind, 'data-detail-id': d.item.id },
+                    [logoEl(d.item, 'xs'), el('span', { text: d.item.name })]);
+        })),
+        own ? el('button', { type: 'button', class: 'signin__own signin__own--' + tone, 'data-kind': 'accounts', 'data-id': own.id, text: ownText })
+            : el('p', { class: 'signin__own signin__own--' + tone, text: ownText })
+      ]));
+    });
+    if (unknown) {
+      els.signinList.appendChild(el('li', null, [el('button', {
+        type: 'button', class: 'link-btn', 'data-signin-group': 'accounts',
+        text: (unknown === 1 ? '1 cuenta' : unknown + ' cuentas') + ' sin decir cómo entras: verlas agrupadas ›'
+      })]));
+    }
+    cardPeek.signin = groups.map(function (g) { return g.provider.name + ' ' + g.total; }).join(' · ') ||
+                      many(unknown, 'cuenta sin indicar', 'cuentas sin indicar');
+  }
+
+  /* ── Mapa de tus datos (tarjeta) ──────────────────────────
+     Una línea por tipo de dato con su semáforo; se completa en la
+     página del mapa. ───────────────────────────────────────── */
+
+  function dataMapRow(x) {
+    return el('li', { class: 'datamap__row datamap__row--' + x.tone }, [
+      el('span', { class: 'datamap__icon', 'aria-hidden': 'true' }, [icon(x.type.glyph)]),
+      el('span', { class: 'datamap__body' }, [
+        el('span', { class: 'datamap__name', text: x.type.name + (x.where && x.where !== 'no' ? ' · ' + lowerFirst(U.optionName(U.PLACES, x.where)) : '') }),
+        el('span', { class: 'datamap__text', text: x.text })
+      ]),
+      el('span', { class: 'datamap__dot', 'aria-hidden': 'true' })
+    ]);
+  }
+
+  function renderDataMapCard(state, today, many) {
+    const anyData = U.KINDS.some(function (k) { return state[k.id].length > 0; });
+    els.datamapCard.hidden = !anyData;
+    els.datamapList.textContent = '';
+    if (!anyData) return;
+    const dm = C.dataMap(state, today);
+    const told = dm.filter(function (x) { return x.where; }).length;
+    const bad = dm.filter(function (x) { return x.tone === 'danger'; });
+    els.datamapLine.textContent = bad.length
+      ? '⚠️ ' + bad[0].text + (bad.length > 1 ? ' (y ' + (bad.length - 1) + ' más)' : '') + '.'
+      : told < dm.length ? 'Di dónde están tus fotos, contactos, documentos, chats y contraseñas, y si tienen copia.'
+      : 'Así están tus datos importantes.';
+    dm.forEach(function (x) { els.datamapList.appendChild(dataMapRow(x)); });
+    cardPeek.datamap = bad.length ? '⚠️ ' + many(bad.length, 'sin copia', 'sin copia') : told + ' de ' + dm.length + ' apuntados';
   }
 
   /* ── Resumen ──────────────────────────────────────────────── */
@@ -1014,6 +1342,20 @@ VD.ui = (function () {
       });
     }
 
+    renderCancels(state, today, many);
+    renderCloud(state, today, many);
+    renderSignin(state, many);
+    renderDataMapCard(state, today, many);
+
+    // Limpieza de cuentas: las no importantes sin revisar en un año.
+    const tq = C.tidyQueue(state, today);
+    els.tidyCard.hidden = !tq.length;
+    if (tq.length) {
+      els.tidyLine.textContent = tq.length + (tq.length === 1 ? ' cuenta no importante no se ha' : ' cuentas no importantes no se han') +
+        ' revisado en el último año. Una a una: ¿la sigues usando? Si no, pasa a «Cuentas para borrar».';
+      cardPeek.tidy = many(tq.length, 'por repasar', 'por repasar');
+    }
+
     // Orden y visibilidad elegidos en Ajustes → Resumen. Lo oculto a mano
     // se oculta aunque tenga algo que enseñar; lo visible solo sale si
     // tiene contenido (las tarjetas que dependen de los datos ya se han
@@ -1040,7 +1382,7 @@ VD.ui = (function () {
     sections.order.map(U.kindById).forEach(function (k) {
       if (!k || sections.hidden.indexOf(k.id) >= 0) return;
       els.homeTiles.appendChild(el('button', { type: 'button', class: 'tile', 'data-view': k.id }, [
-        el('span', { class: 'tile__icon', 'aria-hidden': 'true', text: k.icon }),
+        el('span', { class: 'tile__icon', 'aria-hidden': 'true' }, [icon(k.id)]),
         el('span', { class: 'tile__label', text: k.name }),
         el('span', { class: 'tile__meta', text: tileMeta(k, state[k.id]) }),
         el('span', { class: 'tile__chevron', 'aria-hidden': 'true', text: '›' })
@@ -1175,7 +1517,10 @@ VD.ui = (function () {
 
   /** Lo que enseña la tarjeta de cada elemento, según su tipo. */
   function describe(kindId, it, today) {
-    const d = { meta: [], value: '', badge: null, dim: false, star: false, trial: false };
+    const d = { meta: [], value: '', badge: null, dim: false, star: false, trial: false, chips: [] };
+
+    // De quién es (vacío = tuyo): una etiqueta con su nombre.
+    if (it.owner) d.chips.push({ text: it.owner, tone: 'owner', title: 'De ' + it.owner });
 
     if (kindId === 'subs') {
       const p = U.periodById(it.period) || U.PERIODS[0];
@@ -1217,8 +1562,28 @@ VD.ui = (function () {
       }
       if (it.account) d.meta.push('👤 ' + it.account);
 
+      // Baja pedida: manda sobre la insignia normal.
+      const cs = C.cancelState(it, today);
+      if (cs) {
+        d.badge = { text: cs.state === 'charged' ? '¿Te han vuelto a cobrar?' : cs.state === 'waiting' ? 'Baja pedida' : 'Baja confirmada',
+                    tone: cs.tone === 'ok' ? 'muted' : cs.tone };
+        if (it.lastCharge) d.meta.unshift('Último cobro ' + U.formatDate(it.lastCharge));
+      }
+      // Nube: cuánto ocupa, con su barra debajo del nombre.
+      const stg = C.storage(it);
+      if (stg && stg.used !== null) {
+        d.meta.unshift('☁️ ' + U.formatNum(stg.used) + ' de ' + U.formatNum(stg.total) + ' GB');
+        d.meter = stg.pct;
+      }
+
     } else if (kindId === 'accounts') {
+      signinChip(d, it.signin);
       if (it.user) d.meta.push('👤 ' + it.user);
+      const stg = C.storage(it);
+      if (stg && stg.used !== null && it.status !== 'borrada') {
+        d.meta.push('☁️ ' + U.formatNum(stg.used) + ' de ' + U.formatNum(stg.total) + ' GB');
+        d.meter = stg.pct;
+      }
       if (it.recovery && it.status !== 'borrada') d.meta.push('🛟 ' + it.recovery);
       if (it.important && it.pwChanged && it.pwChanged < U.addDaysKey(today, -C.PW_DAYS) && it.status !== 'borrada') {
         d.meta.push('🔑 Contraseña cambiada ' + relative(today, it.pwChanged));
@@ -1233,7 +1598,8 @@ VD.ui = (function () {
 
     } else if (kindId === 'apps' || kindId === 'programs') {
       if (it.account) d.meta.push('👤 ' + it.account);
-      if (it.login && it.login !== 'nose') d.meta.push(U.optionName(U.LOGIN_METHODS, it.login));
+      if (U.byId(U.PROVIDERS, it.login)) signinChip(d, it.login);
+      else if (it.login && it.login !== 'nose') d.meta.push(U.optionName(U.LOGIN_METHODS, it.login));
       if (it.source) d.meta.push(it.source);
       if (it.transfer && it.migration !== 'lista') d.meta.push('Pasar: ' + it.transfer);
       d.dim = it.migration === 'no';
@@ -1275,7 +1641,6 @@ VD.ui = (function () {
       }
 
     } else if (kindId === 'docs') {
-      if (it.holder) d.meta.push('👤 ' + it.holder);
       if (it.where) d.meta.push('📍 ' + it.where);
       if (it.renew) d.meta.push(it.renew);
       if (!it.expires) d.badge = { text: 'Sin caducidad', tone: 'muted' };
@@ -1317,6 +1682,35 @@ VD.ui = (function () {
   }
 
   /**
+   * Cómo entras, bien a la vista: «Con Google» destaca (si pierdes esa
+   * cuenta, pierdes esta); Apple, Facebook… en neutro; «Contraseña
+   * propia» dice que no depende de nadie.
+   */
+  function signinChip(d, id) {
+    const via = U.byId(U.PROVIDERS, id);
+    if (via) d.chips.unshift({ text: 'Con ' + via.name, tone: via.id === 'google' ? 'google' : 'via',
+                               title: 'Entras con tu cuenta de ' + via.name + ': si la pierdes, pierdes esta' });
+    else if (id === 'propio') d.chips.unshift({ text: 'Sin Google', tone: 'own', title: 'Entras con su propio usuario y contraseña' });
+    else if (id === 'otra') d.chips.unshift({ text: 'Con otra cuenta', tone: 'via' });
+  }
+
+  /** Lo apuntado de lo que conviene tener (U.KEY_FIELDS): { done, total, pct }. */
+  function fillOf(kindId, it) {
+    const keys = U.KEY_FIELDS[kindId] || [];
+    if (!keys.length) return null;
+    const done = keys.filter(function (k) { return !U.isBlank(k, it[k]); }).length;
+    return { done: done, total: keys.length, pct: Math.round(done / keys.length * 100) };
+  }
+
+  function chipEl(c) {
+    return el('span', { class: 'chip chip--' + c.tone, title: c.title || null }, [
+      c.tone === 'google' ? el('span', { class: 'chip__g', 'aria-hidden': 'true', text: 'G' }) : null,
+      c.tone === 'owner' ? icon('accounts', 'chip__ico') : null,
+      c.text
+    ]);
+  }
+
+  /**
    * «Nuevo» (apuntado esta semana) o «Editado» (guardado desde el
    * formulario esta semana). Los botones rápidos no cuentan como edición.
    */
@@ -1340,6 +1734,14 @@ VD.ui = (function () {
       return el('span', { class: 'tag', text: '#' + t });
     })) : null;
 
+    // Barra de «completo»: una línea fina que se llena con lo apuntado
+    // (usuario, recuperación, verificación…). Llena del todo, en verde.
+    const f = S.getSettings().fillBar && !it.archived ? fillOf(kind.id, it) : null;
+    const fill = f ? el('span', {
+      class: 'fill' + (f.done === f.total ? ' fill--full' : ''), '--w': f.pct + '%',
+      title: f.done + ' de ' + f.total + ' datos clave apuntados'
+    }) : null;
+
     const main = el('button', {
       type: 'button', class: 'item' + (d.dim || it.archived ? ' item--dim' : '') + (d.trial ? ' item--trial' : ''),
       'data-kind': kind.id, 'data-id': it.id
@@ -1354,7 +1756,10 @@ VD.ui = (function () {
           it.notes ? el('span', { class: 'item__has-notes', title: 'Tiene notas', 'aria-label': '(tiene notas)', text: ' 📝' }) : null,
           freshTag(it, today)
         ]),
+        fill,
+        d.chips.length ? el('span', { class: 'item__chips' }, d.chips.map(chipEl)) : null,
         d.meta.length ? el('span', { class: 'item__meta', text: d.meta.join(' · ') }) : null,
+        d.meter !== undefined ? meter(d.meter) : null,
         tags
       ]),
       el('span', { class: 'item__side' }, d.countdown !== undefined && !it.archived
@@ -1525,13 +1930,29 @@ VD.ui = (function () {
     if (kindId === 'subs') m.push('payment');
     if (EMAIL_KINDS[kindId]) m.push('email');
     if (kindId !== 'webs') m.push('status');
-    m.push('name');
+    if (kindId === 'accounts' || kindId === 'apps') m.push('signin');
+    m.push('owner', 'name');
     return m;
   }
 
   function groupLabel(kind, mode) {
     if (mode === 'cat') return kind.fields.filter(function (f) { return f.key === 'category'; })[0].label;
-    return { email: 'Correo o cuenta', status: 'Estado', payment: 'Método de pago', name: 'Sin grupos (A–Z)' }[mode];
+    return { email: 'Correo o cuenta', status: 'Estado', payment: 'Método de pago', signin: 'Cómo entras',
+             owner: 'De quién es', name: 'Sin grupos (A–Z)' }[mode];
+  }
+
+  /** Grupo «Cómo entras»: con Google primero (es lo que más arrastra). */
+  function signinGroup(kindId, it) {
+    const id = kindId === 'apps' ? it.login : it.signin;
+    const via = U.byId(U.PROVIDERS, id);
+    if (via) return { key: via.id, name: 'Con ' + via.name, order: via.id === 'google' ? 0 : 1 };
+    if (kindId === 'apps') {
+      return id && id !== 'nose' ? { key: id, name: U.optionName(U.LOGIN_METHODS, id), order: 2 }
+                                 : { key: '', name: 'Sin indicar', order: 3 };
+    }
+    if (id === 'propio') return { key: id, name: 'Sin Google: usuario y contraseña propios', order: 2 };
+    if (id === 'otra') return { key: id, name: 'Con otra cuenta', order: 2 };
+    return { key: '', name: 'Sin indicar cómo entras', order: 3 };
   }
 
   /** El estado de un elemento para agrupar: { key, name, order }. */
@@ -1577,7 +1998,10 @@ VD.ui = (function () {
     items.forEach(function (it) {
       let g;
       if (mode === 'status') g = statusOf(kind.id, it, today);
-      else if (mode === 'email') {
+      else if (mode === 'signin') g = signinGroup(kind.id, it);
+      else if (mode === 'owner') {
+        g = it.owner ? { key: U.plain(it.owner), name: 'De ' + it.owner, order: 1 } : { key: '', name: 'Tuyo', order: 0 };
+      } else if (mode === 'email') {
         const raw = String(it[EMAIL_KINDS[kind.id]] || '').trim();
         const email = C.emailIn(raw);
         g = email ? { key: email, name: '✉️ ' + email, order: 0 }
@@ -1602,8 +2026,13 @@ VD.ui = (function () {
     const search = els[kindId + 'Search'];
     const query = U.plain(search.value);
     const tag = tagFilter[kindId] || null;
+    // De quién es: '' = todo, '-' = lo tuyo, o el nombre (en minúsculas sin tildes).
+    const owners = ownersOf(all);
+    let who = ownerFilter[kindId] || '';
+    if (who && who !== '-' && !owners.some(function (o) { return o.key === who; })) who = ownerFilter[kindId] = '';
     const keep = function (it) {
-      return (!query || matches(kind, it, query)) && (!tag || hasTags(it, [tag]));
+      return (!query || matches(kind, it, query)) && (!tag || hasTags(it, [tag])) &&
+             (!who || (who === '-' ? !it.owner : U.plain(it.owner || '') === who));
     };
     const items = live.filter(keep);
     const list = els[kindId + 'List'];
@@ -1642,9 +2071,20 @@ VD.ui = (function () {
         })));
     }
 
+    // De quién es: solo si hay algo de otra persona. Todo · Tuyo · Ana…
+    if (owners.length) {
+      const chip = function (key, text) {
+        return el('button', { type: 'button', class: 'owner-chip', 'data-owner-filter': key, 'data-kind': kindId,
+                              'aria-pressed': who === key ? 'true' : 'false', text: text });
+      };
+      list.appendChild(el('div', { class: 'ownerbar', role: 'group', 'aria-label': 'Filtrar por de quién es' },
+        [chip('', 'Todo'), chip('-', 'Tuyo')].concat(owners.map(function (o) { return chip(o.key, o.label + ' ' + o.count); }))));
+    }
+
     if (live.length && !items.length) {
+      const whoName = who === '-' ? 'lo tuyo' : who ? 'lo de ' + (owners.filter(function (o) { return o.key === who; })[0] || {}).label : '';
       list.appendChild(el('p', { class: 'list__none', text: 'Nada coincide con ' +
-        [search.value.trim() ? '«' + search.value.trim() + '»' : '', tag ? '#' + tag : ''].filter(Boolean).join(' y ') + '.' }));
+        [search.value.trim() ? '«' + search.value.trim() + '»' : '', tag ? '#' + tag : '', whoName].filter(Boolean).join(' y ') + '.' }));
     }
 
     groupsFor(kind, items, mode, today).forEach(function (g) {
@@ -1692,10 +2132,36 @@ VD.ui = (function () {
         })));
       }
     }
+    if (kindId === detailKind) markSelected();
   }
 
   function setTagFilter(kindId, tag) {
     tagFilter[kindId] = tagFilter[kindId] === tag ? null : tag;
+  }
+
+  /** Las personas de una sección (campo «De quién es»), de la que más tiene a la que menos. */
+  function ownersOf(items) {
+    const count = Object.create(null);
+    const label = Object.create(null);
+    items.forEach(function (it) {
+      if (!it.owner) return;
+      const k = U.plain(it.owner);
+      count[k] = (count[k] || 0) + 1;
+      if (!label[k]) label[k] = it.owner;
+    });
+    return Object.keys(count).sort(function (a, b) { return count[b] - count[a] || a.localeCompare(b, 'es'); })
+      .map(function (k) { return { key: k, label: label[k], count: count[k] }; });
+  }
+
+  /** Todas las personas apuntadas en cualquier sección: sugerencias del campo. */
+  function allOwners() {
+    const state = S.getState();
+    return ownersOf(U.KINDS.reduce(function (acc, k) { return acc.concat(state[k.id]); }, []))
+      .map(function (o) { return o.label; });
+  }
+
+  function setOwnerFilter(kindId, key) {
+    ownerFilter[kindId] = ownerFilter[kindId] === key ? '' : key;
   }
 
   function toggleArchived(kindId) {
@@ -1965,6 +2431,11 @@ VD.ui = (function () {
     els.btnItemArchive.textContent = editing && item.archived ? 'Desarchivar' : 'Archivar';
     els.itemError.hidden = true;
     els.itemFields.textContent = '';
+    // «De quién es»: las personas ya usadas y las de siempre.
+    els.ownerList.textContent = '';
+    allOwners().concat(['Pareja', 'Hijo', 'Hija', 'Padres']).filter(function (n, i, all) {
+      return all.map(U.plain).indexOf(U.plain(n)) === i;
+    }).forEach(function (n) { els.ownerList.appendChild(el('option', { value: n })); });
     kind.fields.forEach(function (f) {
       let value = item ? item[f.key] : undefined;
       if (copy && f.key === 'name') value = String(value).slice(0, 72) + ' (copia)';
@@ -2027,7 +2498,10 @@ VD.ui = (function () {
         data[f.key] = input.checked;
       } else if (f.type === 'money') {
         const n = U.parseMoney(input.value);
-        if (isNaN(n)) { showFormError('«' + f.label + '» no es un importe válido. Ejemplo: 9,99', input); return null; }
+        if (isNaN(n)) {
+          showFormError('«' + f.label + '» no es ' + (f.unit ? 'un número válido. Ejemplo: 15 o 12,5' : 'un importe válido. Ejemplo: 9,99'), input);
+          return null;
+        }
         data[f.key] = n;
       } else {
         data[f.key] = input.value;
@@ -2076,6 +2550,8 @@ VD.ui = (function () {
     els.setDensity.value = s.density;
     els.setTileSize.value = s.tileSize;
     els.setDiscreet.value = s.discreet;
+    els.setContrast.value = s.contrast;
+    els.setFillBar.checked = s.fillBar;
     renderDockPicks(s.dock);
     renderDock();
     els.setTodayStrip.checked = s.todayStrip;
@@ -2470,7 +2946,7 @@ VD.ui = (function () {
     parts.push(emSection('🪪 Documentos', 'Dónde están y cuándo caducan (sin números).',
       ['Documento', 'De quién', 'Caduca', 'Dónde está'],
       live.docs.slice().sort(byName).map(function (x) {
-        return [x.name, x.holder, x.expires ? U.formatDate(x.expires) : '', x.where];
+        return [x.name, x.owner, x.expires ? U.formatDate(x.expires) : '', x.where];
       })));
 
     parts.push(emSection('💳 Lo que se cobra',
@@ -2796,16 +3272,245 @@ VD.ui = (function () {
 
   function toggleSkipped() { showSkipped = !showSkipped; }
 
+  /* ── Antes de un viaje ────────────────────────────────────
+     Fechas de ida y vuelta; documentos que caducan antes de volver;
+     lista para marcar de lo que llevas y las apps de viaje. Lo marcado
+     se guarda (settings.trip.done) hasta «Empezar otro viaje». ── */
+
+  function tripCheck(key, done, label, meta, tone, open) {
+    const on = done.indexOf(key) >= 0;
+    return el('li', { class: 'trip__row' + (on ? ' is-done' : '') + (tone ? ' trip__row--' + tone : '') }, [
+      el('label', { class: 'trip__check' }, [
+        el('input', { type: 'checkbox', 'data-trip-check': key, checked: on ? true : null }),
+        el('span', { class: 'trip__text' }, [
+          el('span', { class: 'trip__label', text: label }),
+          meta ? el('span', { class: 'trip__meta', text: meta }) : null
+        ])
+      ]),
+      open ? el('button', { type: 'button', class: 'trip__open', 'data-kind': open.kind, 'data-id': open.id,
+                            'aria-label': 'Abrir ' + label, text: '›' }) : null
+    ]);
+  }
+
+  function tripSection(title, intro, rows) {
+    if (!rows.length) return null;
+    return el('section', { class: 'card trip__section' }, [
+      el('h2', { class: 'card__title', text: title }),
+      intro ? el('p', { class: 'card__line', text: intro }) : null,
+      el('ul', { class: 'trip__list' }, rows)
+    ]);
+  }
+
+  /** Repinta una página con formularios sin perder el control que tenía el foco. */
+  const FOCUS_KEYS = ['data-trip-check', 'data-trip-date', 'data-trip-abroad', 'data-map-where', 'data-map-note'];
+
+  function keepFocus(box, paint) {
+    const a = document.activeElement;
+    const key = a && box.contains(a) ? FOCUS_KEYS.filter(function (n) { return a.hasAttribute(n); })[0] : null;
+    const sel = key ? '[' + key + '="' + CSS.escape(a.getAttribute(key)) + '"]' : null;
+    paint();
+    const n = sel ? box.querySelector(sel) : null;
+    if (n) n.focus({ preventScroll: true });
+  }
+
+  function renderTrip(today) {
+    keepFocus(els.tripBody, function () { paintTrip(today); });
+  }
+
+  function renderDataMap(today) {
+    keepFocus(els.datamapBody, function () { paintDataMap(today); });
+  }
+
+  function paintTrip(today) {
+    const t = C.trip(S.getState(), today);
+    const box = els.tripBody;
+    const done = t.done;
+    const put = function (node) { if (node) box.appendChild(node); };
+    box.textContent = '';
+
+    const dateInput = function (key, label, value) {
+      return el('label', { class: 'field field--half' }, [
+        el('span', { class: 'field__label', text: label }),
+        el('input', { type: 'date', 'data-trip-date': key, value: value || null, min: key === 'to' ? (t.from || null) : null })
+      ]);
+    };
+    const abroad = el('input', { type: 'checkbox', 'data-trip-abroad': '', checked: t.abroad ? true : null });
+    box.appendChild(el('section', { class: 'card trip__dates' }, [
+      el('div', { class: 'form-grid' }, [dateInput('from', 'Te vas el', t.from), dateInput('to', 'Vuelves el', t.to)]),
+      el('label', { class: 'field field--check' }, [abroad, el('span', { text: 'Salgo de la Unión Europea (pide pasaporte)' })]),
+      el('p', { class: 'card__line', text: !t.from ? 'Pon las fechas y la app mira si algún documento caduca antes de volver.'
+        : t.days > 0 ? 'Te vas ' + (t.days === 1 ? 'mañana' : 'en ' + t.days + ' días') + '.'
+        : t.days === 0 ? 'Te vas hoy. ¡Buen viaje!' : t.to && t.to >= today ? 'Estás de viaje.' : 'Este viaje ya pasó: empieza otro cuando quieras.' })
+    ]));
+
+    // Documentos: lo primero, que es lo que no tiene arreglo en el aeropuerto.
+    const docRows = t.docs.filter(function (x) {
+      return t.abroad || x.item.category !== 'pasaporte' || x.st.tone !== 'ok';
+    }).map(function (x) {
+      return tripCheck('doc:' + x.item.id, done, x.item.name + (x.item.owner ? ' (' + x.item.owner + ')' : ''), x.st.text, x.st.tone,
+                       { kind: 'docs', id: x.item.id });
+    });
+    const bad = t.docs.filter(function (x) { return x.st.tone === 'danger'; }).length;
+    box.appendChild(tripSection('Documentos',
+      !t.docs.length ? '' : bad ? '⚠️ ' + (bad === 1 ? 'Uno caduca' : bad + ' caducan') + ' antes de volver: renuévalo ya, la cita tarda.'
+        : 'Márcalos al meterlos en la maleta.', docRows) ||
+      el('section', { class: 'card trip__section' }, [
+        el('h2', { class: 'card__title', text: 'Documentos' }),
+        el('p', { class: 'card__line', text: 'Apunta tu DNI y pasaporte en Documentos (solo la caducidad, sin el número) y aquí verás si te valen para el viaje.' }),
+        el('button', { type: 'button', class: 'btn btn--small', 'data-view': 'docs', text: 'Ir a Documentos' })
+      ]));
+
+    // Dispositivos y sus accesorios.
+    const devRows = [];
+    t.devices.forEach(function (x) {
+      devRows.push(tripCheck('dev:' + x.item.id, done, x.item.name, x.item.model || '', '', { kind: 'devices', id: x.item.id }));
+      x.extras.forEach(function (a, i) {
+        devRows.push(tripCheck('dev:' + x.item.id + ':' + i, done, '↳ ' + a.charAt(0).toUpperCase() + a.slice(1), '', 'sub'));
+      });
+    });
+    put(tripSection('Lo que llevas', 'Tus dispositivos en uso y sus accesorios (los del campo «Accesorios»).', devRows));
+
+    // Apps y cuentas de viaje.
+    const appRows = t.apps.map(function (a) {
+      return tripCheck('app:' + a.id, done, a.name, 'Abierta y con la sesión iniciada antes de salir', '', { kind: 'apps', id: a.id });
+    }).concat(t.accounts.map(function (a) {
+      return tripCheck('acc:' + a.id, done, a.name, a.user ? 'Usuario: ' + a.user : 'Cuenta de viajes', '', { kind: 'accounts', id: a.id });
+    }));
+    put(tripSection('Apps y cuentas de viaje', 'Las de categoría «Transporte y viajes».', appRows));
+
+    // Lo de siempre.
+    const s = S.getSettings();
+    const extra = [
+      tripCheck('x:copia', done, 'Haz una copia de esta app', s.lastExport ? 'Última ' + relative(today, s.lastExport) : 'Aún no has hecho ninguna'),
+      tripCheck('x:mapas', done, 'Descarga los mapas sin conexión', 'Google Maps, Organic Maps…'),
+      tripCheck('x:fotos', done, 'Libera espacio para las fotos', 'O comprueba que la copia de fotos está al día')
+    ];
+    if (t.abroad) {
+      extra.push(tripCheck('x:roaming', done, 'Mira el roaming o compra una eSIM', 'Fuera de la UE el roaming se paga aparte'));
+      extra.push(tripCheck('x:enchufe', done, 'Adaptador de enchufe', ''));
+    }
+    put(tripSection('Antes de salir', '', extra));
+
+    const total = box.querySelectorAll('[data-trip-check]').length;
+    const marked = box.querySelectorAll('[data-trip-check]:checked').length;
+    box.insertBefore(el('p', { class: 'trip__progress', text: marked + ' de ' + total + ' marcados' }), box.children[1] || null);
+    box.appendChild(el('div', { class: 'btn-row' }, [
+      el('button', { type: 'button', class: 'btn btn--ghost', 'data-trip-reset': '', text: 'Empezar otro viaje' })
+    ]));
+  }
+
+  /* ── Mapa de tus datos (página) ───────────────────────────
+     Para cada tipo de dato: dónde está (lo eliges), una nota y las
+     copias que lo cubren. Debajo, la frase de cómo está. ─────── */
+
+  function paintDataMap(today) {
+    const box = els.datamapBody;
+    box.textContent = '';
+    C.dataMap(S.getState(), today).forEach(function (x) {
+      const select = el('select', { 'data-map-where': x.type.id, 'aria-label': 'Dónde están: ' + x.type.name },
+        U.PLACES.map(function (p) { return el('option', { value: p.id, text: p.name }); }));
+      select.value = x.where;
+      const note = el('input', { type: 'text', maxlength: '80', 'data-map-note': x.type.id, value: x.note || null,
+                                 placeholder: 'Dónde exactamente (opcional)', 'aria-label': 'Nota: ' + x.type.name });
+      box.appendChild(el('section', { class: 'card datamap__card datamap__card--' + x.tone }, [
+        el('div', { class: 'datamap__head' }, [
+          el('span', { class: 'datamap__icon', 'aria-hidden': 'true' }, [icon(x.type.glyph)]),
+          el('h2', { class: 'card__title', text: x.type.name })
+        ]),
+        el('p', { class: 'datamap__verdict', text: x.text }),
+        el('div', { class: 'form-grid' }, [
+          el('label', { class: 'field field--half' }, [el('span', { class: 'field__label', text: 'Dónde están' }), select]),
+          el('label', { class: 'field field--half' }, [el('span', { class: 'field__label', text: 'Nota' }), note])
+        ]),
+        el('p', { class: 'field__hint', text: x.type.hint }),
+        x.copies.length
+          ? el('ul', { class: 'list' }, x.copies.map(function (c) {
+              return el('li', null, [rowButton('copies', c.item, null, copyText(c.item, c.status, today),
+                                               c.status.state === 'ok' ? '' : c.status.state === 'soon' ? 'warn' : 'danger')]);
+            }))
+          : el('p', { class: 'datamap__none' }, [
+              'Ninguna copia la cubre. ',
+              el('button', { type: 'button', class: 'link-btn', 'data-add': 'copies', text: 'Apuntar una copia' })
+            ])
+      ]));
+    });
+  }
+
+  /* ── Limpieza de cuentas ──────────────────────────────────
+     De una en una: «¿La sigues usando?». Sí → revisada (vuelve en un
+     año). No → «Quiero borrarla». Saltar → al final de la cola. ── */
+
+  const tidySkipped = [];
+
+  function tidyNext(today) {
+    const q = C.tidyQueue(S.getState(), today);
+    return { queue: q, next: q.filter(function (a) { return tidySkipped.indexOf(a.id) < 0; })[0] || null };
+  }
+
+  function renderTidy(today) {
+    const box = els.tidyBody;
+    box.textContent = '';
+    const t = tidyNext(today);
+    const a = t.next;
+    if (!a) {
+      box.appendChild(el('section', { class: 'card tidy__done' }, [
+        el('p', { class: 'tidy__big', text: t.queue.length ? 'Has saltado las que quedan.' : '✅ Todo repasado.' }),
+        el('p', { class: 'card__line', text: t.queue.length
+          ? 'Quedan ' + t.queue.length + ' sin contestar. Vuelve cuando quieras.'
+          : 'Todas las cuentas no importantes se han revisado en el último año.' }),
+        C.cleanup(S.getState()).pending.length
+          ? el('button', { type: 'button', class: 'btn btn--primary', 'data-scroll-to': 'cleanupCard', text: 'Ver «Cuentas para borrar»' }) : null,
+        t.queue.length ? el('button', { type: 'button', class: 'btn btn--ghost', 'data-tidy-restart': '', text: 'Volver a las saltadas' }) : null
+      ]));
+      return;
+    }
+    const d = describe('accounts', a, today);
+    const touched = [a.reviewedAt, a.editedAt].filter(Boolean).sort().pop();
+    box.appendChild(el('p', { class: 'tidy__progress', text: t.queue.length + (t.queue.length === 1 ? ' por repasar' : ' por repasar') }));
+    box.appendChild(el('section', { class: 'card tidy__card' }, [
+      el('div', { class: 'review__head' }, [logoEl(a), el('span', { class: 'review__name', text: a.name })]),
+      d.meta.length ? el('p', { class: 'review__meta', text: d.meta.join(' · ') }) : null,
+      el('p', { class: 'review__when', text: touched ? 'Revisada por última vez ' + relative(today, touched) : 'Nunca revisada desde que la apuntaste' }),
+      el('p', { class: 'tidy__q', text: '¿La sigues usando?' }),
+      el('div', { class: 'tidy__btns' }, [
+        el('button', { type: 'button', class: 'btn btn--primary', 'data-tidy': 'si:' + a.id, text: 'Sí, la uso' }),
+        el('button', { type: 'button', class: 'btn btn--danger', 'data-tidy': 'no:' + a.id, text: 'No: a borrar' }),
+        el('button', { type: 'button', class: 'btn btn--ghost', 'data-tidy': 'skip:' + a.id, text: 'Saltar' })
+      ])
+    ]));
+  }
+
+  function tidySkip(id) { if (tidySkipped.indexOf(id) < 0) tidySkipped.push(id); }
+  function tidyRestart() { tidySkipped.length = 0; }
+
+  /* ── Cambios sin copia ────────────────────────────────────
+     Un puntito en la cabecera con los cambios desde la última copia
+     exportada. Tocarlo hace la copia. ───────────────────────── */
+
+  function renderUnsaved() {
+    const s = S.getSettings();
+    const n = s.unsaved;
+    const any = U.KINDS.some(function (k) { return S.getItems(k.id).length > 0; });
+    els.btnUnsaved.hidden = !n || !any;
+    if (els.btnUnsaved.hidden) return;
+    els.btnUnsaved.querySelector('.unsaved__n').textContent = n > 99 ? '99+' : String(n);
+    const text = n + (n === 1 ? ' cambio' : ' cambios') + ' desde tu última copia' +
+                 (s.lastExport ? ' (' + U.formatDate(s.lastExport) + ')' : ' (aún no has hecho ninguna)') + '. Tocar para guardar una copia.';
+    els.btnUnsaved.title = text;
+    els.btnUnsaved.setAttribute('aria-label', text);
+    els.btnUnsaved.classList.toggle('unsaved--many', n >= 20);
+  }
+
   /* ── Barra inferior (móvil) ───────────────────────────────
      Resumen y los 4 accesos elegidos en Ajustes. Solo en pantallas
      estrechas (el CSS la quita en el ordenador). ─────────────── */
 
-  const DOCK_EXTRA = { home: ['🏠', 'Resumen'], buscar: ['🔍', 'Buscar'], settings: ['⚙️', 'Ajustes'] };
+  const DOCK_EXTRA = { home: ['home', 'Resumen'], buscar: ['search', 'Buscar'], settings: ['settings', 'Ajustes'] };
 
   function dockTarget(id) {
     if (DOCK_EXTRA[id]) return { icon: DOCK_EXTRA[id][0], label: DOCK_EXTRA[id][1] };
     const k = U.kindById(id);
-    return k ? { icon: k.icon, label: k.nav } : null;
+    return k ? { icon: k.id, label: k.nav } : null;
   }
 
   function renderDock() {
@@ -2822,7 +3527,7 @@ VD.ui = (function () {
       if (id === 'buscar') attrs['data-dock-search'] = '';
       else attrs['data-view'] = id;
       els.dock.appendChild(el('button', attrs, [
-        el('span', { class: 'dock__icon', 'aria-hidden': 'true', text: t.icon }),
+        el('span', { class: 'dock__icon', 'aria-hidden': 'true' }, [icon(t.icon)]),
         el('span', { class: 'dock__label', text: t.label })
       ]));
     });
@@ -2833,8 +3538,8 @@ VD.ui = (function () {
     els.setDock.value = d.on ? 'on' : 'off';
     els.dockPicks.hidden = !d.on;
     els.dockPicks.textContent = '';
-    const options = [['', '— Vacío —'], ['buscar', '🔍 Buscar'], ['settings', '⚙️ Ajustes']]
-      .concat(U.KINDS.map(function (k) { return [k.id, k.icon + ' ' + k.name]; }));
+    const options = [['', '— Vacío —'], ['buscar', 'Buscar'], ['settings', 'Ajustes']]
+      .concat(U.KINDS.map(function (k) { return [k.id, k.name]; }));
     d.items.forEach(function (id, i) {
       const select = el('select', { 'data-dock-pick': String(i), 'aria-label': 'Acceso ' + (i + 1) + ' de la barra' },
         options.map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
@@ -2896,17 +3601,6 @@ VD.ui = (function () {
 
   // Los datos que se copian a menudo: un toque y al portapapeles.
   const COPYABLE = ['user', 'account', 'serial', 'model'];
-  // Lo que conviene tener apuntado en cada sección: si falta, se dice.
-  const KEY_FIELDS = {
-    subs: ['price', 'nextDate', 'account', 'payment'],
-    accounts: ['user', 'recovery'],
-    apps: ['account'],
-    programs: ['source'],
-    devices: ['serial', 'location'],
-    licenses: ['keyWhere'],
-    copies: ['where', 'lastDate'],
-    webs: ['expires']
-  };
   const SKIP_DETAIL = ['name', 'category', 'logo', 'tags', 'links'];
 
   /** El valor de un campo listo para leer: { text, href, pre, copy, tone } o null si está vacío. */
@@ -2916,7 +3610,7 @@ VD.ui = (function () {
     if (v === null || v === undefined || v === '') return null;
     switch (f.type) {
       case 'select': return { text: U.optionName(f.options, v) || String(v) };
-      case 'money': return { text: U.money(v) };
+      case 'money': return { text: f.unit ? U.formatNum(v) + ' ' + f.unit : U.money(v) };
       case 'url': return { text: U.shortUrl(v), href: U.safeUrl(v) };
       case 'textarea': return { text: v, pre: true };
       case 'date': {
@@ -2940,9 +3634,30 @@ VD.ui = (function () {
     els.detailLogo.textContent = '';
     els.detailLogo.appendChild(logoEl(it));
     els.detailTitle.textContent = it.name + (d.star ? ' ★' : '');
-    els.detailSub.textContent = [kind.icon + ' ' + kind.one.charAt(0).toUpperCase() + kind.one.slice(1),
+    els.detailSub.textContent = [kind.one.charAt(0).toUpperCase() + kind.one.slice(1),
                                  catOf(kind, it).name, it.archived ? 'Archivado' : ''].filter(Boolean).join(' · ');
     body.textContent = '';
+
+    // Lo que más se hace con una ficha, en botones grandes arriba.
+    els.detailActions.textContent = '';
+    const acts = [];
+    const web = U.safeUrl(it.url);
+    if (web) {
+      acts.push(el('a', { class: 'detail-act', href: web, target: '_blank', rel: 'noopener noreferrer',
+                          title: 'Abrir ' + U.shortUrl(it.url) }, [icon('external'), el('span', { text: 'Abrir web' })]));
+    }
+    const cancelUrl = detailKind === 'subs' && it.active ? U.safeUrl(it.cancelUrl) : null;
+    if (cancelUrl) {
+      acts.push(el('a', { class: 'detail-act detail-act--danger', href: cancelUrl, target: '_blank', rel: 'noopener noreferrer',
+                          title: 'Abre ' + U.shortUrl(it.cancelUrl) }, [icon('cancel'), el('span', { text: 'Darse de baja' })]));
+    }
+    const user = it.user || it.account || '';
+    if (user) {
+      acts.push(el('button', { type: 'button', class: 'detail-act', 'data-copy': user, 'aria-label': 'Copiar usuario: ' + user },
+                   [icon('copy'), el('span', { text: 'Copiar usuario' })]));
+    }
+    acts.forEach(function (a) { els.detailActions.appendChild(a); });
+    els.detailActions.hidden = !acts.length;
 
     // Arriba, el estado de un vistazo: la cuenta atrás, el importe, la insignia.
     const status = [];
@@ -2950,7 +3665,57 @@ VD.ui = (function () {
     else if (d.value) status.push(el('span', { class: 'detail__value', text: d.value }));
     if (d.badge && d.countdown === undefined) status.push(el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }));
     if (d.trial) status.push(el('span', { class: 'detail__status-text', text: 'Prueba gratis: ' + lowerFirst(trialLeft(d.countdown)) }));
+    // Cómo entras, siempre a la vista en las cuentas: con Google o no.
+    if (detailKind === 'accounts' && !it.signin) d.chips.unshift({ text: 'Cómo entras: sin indicar', tone: 'unknown' });
+    d.chips.forEach(function (c) { status.push(chipEl(c)); });
     if (status.length) body.appendChild(el('div', { class: 'detail__status' }, status));
+
+    // Nube: la barra de lo usado.
+    const stg = C.storage(it);
+    if (stg) {
+      body.appendChild(el('div', { class: 'detail__cloud' }, [
+        el('span', { class: 'detail__cloud-text', text: '☁️ ' + storageText(it, stg, today) + (stg.pct !== null ? ' · ' + stg.pct + ' %' : '') }),
+        stg.pct !== null ? meter(stg.pct) : null,
+        stg.full ? el('p', { class: 'detail__warn', text: '⚠️ Casi llena: libera espacio o amplía, o dejará de guardar copias.' }) : null
+      ]));
+    }
+
+    // Baja en curso: qué falta y los dos botones.
+    const cs = detailKind === 'subs' ? C.cancelState(it, today) : null;
+    if (cs) {
+      body.appendChild(el('section', { class: 'detail__block detail__cancel detail__cancel--' + cs.tone }, [
+        el('h3', { class: 'detail__block-title', text: 'Baja en curso' }),
+        el('p', { class: 'detail__cancel-text', text: [
+          'Pedida el ' + U.formatDate(it.cancelAsked) + '.',
+          it.cancelConfirmed ? 'Confirmada.' : 'Aún sin confirmar: guarda el correo o la captura.',
+          it.lastCharge ? (it.lastCharge < today ? 'El último cobro era el ' + U.formatDate(it.lastCharge) + ' y sigue activa: ¿te han vuelto a cobrar? Míralo en el banco.'
+                                                 : 'Último cobro el ' + U.formatDate(it.lastCharge) + '.') : ''
+        ].filter(Boolean).join(' ') }),
+        el('div', { class: 'btn-row' }, [
+          it.cancelConfirmed ? null : el('button', { type: 'button', class: 'btn btn--small', 'data-cancel-confirm': it.id, text: '✓ Me la han confirmado' }),
+          el('button', { type: 'button', class: 'btn btn--small btn--primary', 'data-cancel-done': it.id, text: 'Ya está de baja' })
+        ])
+      ]));
+    } else if (detailKind === 'subs' && it.active && !it.cancelAsked && !C.inTrial(it, today)) {
+      body.appendChild(el('button', { type: 'button', class: 'btn btn--small detail__ask', 'data-cancel-asked': it.id,
+                                      text: '✍️ He pedido la baja hoy' }));
+    }
+
+    // La cuenta de Google (Apple…) de la que dependen otras: lo que cae si la pierdes.
+    if (detailKind === 'accounts') {
+      const g = C.signins(S.getState()).filter(function (x) { return x.own && x.own.id === it.id; })[0];
+      if (g) {
+        const deps = g.accounts.map(function (a) { return { kind: 'accounts', item: a }; })
+          .concat(g.apps.map(function (a) { return { kind: 'apps', item: a }; }));
+        body.appendChild(el('section', { class: 'detail__block' }, [
+          el('h3', { class: 'detail__block-title', text: 'Si pierdes esta cuenta, ' + (g.total === 1 ? 'cae esta' : 'caen estas ' + g.total) }),
+          el('div', { class: 'detail__chips' }, deps.map(function (x) {
+            return el('button', { type: 'button', class: 'link-chip', 'data-detail-kind': x.kind, 'data-detail-id': x.item.id },
+                      [logoEl(x.item, 'xs'), el('span', { text: x.item.name })]);
+          }))
+        ]));
+      }
+    }
 
     // Cada campo, con su etiqueta.
     const rows = [];
@@ -3029,9 +3794,9 @@ VD.ui = (function () {
     }
 
     // Lo que conviene apuntar y falta.
-    const missing = (KEY_FIELDS[detailKind] || []).filter(function (key) {
-      const v = it[key];
-      return v === null || v === undefined || v === '';
+    // (La verificación en dos pasos ya la dice su insignia.)
+    const missing = (U.KEY_FIELDS[detailKind] || []).filter(function (key) {
+      return key !== 'twofa' && U.isBlank(key, it[key]);
     }).map(function (key) {
       const f = kind.fields.filter(function (x) { return x.key === key; })[0];
       return f ? lowerFirst(f.label.replace(/ \(€\)$/, '')) : key;
@@ -3046,15 +3811,41 @@ VD.ui = (function () {
     body.appendChild(el('p', { class: 'detail__dates', text: dates.join(' · ') }));
   }
 
+  /* Tablet y ordenador: en una lista, la ficha se abre a la derecha (sin
+     ventana encima) y se cambia de elemento tocando otra fila. */
+  const SIDE_MQ = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : null;
+
+  function isSideDetail() {
+    return !!(SIDE_MQ && SIDE_MQ.matches && U.kindById(currentView));
+  }
+
+  /** Marca en la lista la fila cuya ficha está abierta al lado. */
+  function markSelected() {
+    document.querySelectorAll('.item.is-selected').forEach(function (n) { n.classList.remove('is-selected'); });
+    if (document.documentElement.dataset.side !== 'on' || !els.detailModal.open) return;
+    const list = els[detailKind + 'List'];
+    const row = list && list.querySelector('.item[data-id="' + CSS.escape(detailId) + '"]');
+    if (row) row.classList.add('is-selected');
+  }
+
   function openDetail(kindId, item, today) {
+    const side = isSideDetail() && kindId === currentView;
+    const wasSide = document.documentElement.dataset.side === 'on';
+    // Cambia de modo (ventana ↔ al lado): se cierra para abrirla bien.
+    if (els.detailModal.open && side !== wasSide) closeDetail();
     detailKind = kindId;
     detailId = item.id;
     renderDetail(today);
+    els.detailModal.classList.toggle('modal--side', side);
+    if (side) document.documentElement.dataset.side = 'on';
+    else delete document.documentElement.dataset.side;
     if (!els.detailModal.open) {
-      if (typeof els.detailModal.showModal === 'function') els.detailModal.showModal();
+      if (side && typeof els.detailModal.show === 'function') els.detailModal.show();
+      else if (typeof els.detailModal.showModal === 'function') els.detailModal.showModal();
       else els.detailModal.setAttribute('open', '');
     }
     els.detailBody.scrollTop = 0;
+    markSelected();
   }
 
   function closeDetail() {
@@ -3062,11 +3853,14 @@ VD.ui = (function () {
       if (typeof els.detailModal.close === 'function') els.detailModal.close();
       else els.detailModal.removeAttribute('open');
     }
+    delete document.documentElement.dataset.side;
+    els.detailModal.classList.remove('modal--side');
+    markSelected();
   }
 
   /** Tras editar (el formulario va encima), la ficha se pone al día o se cierra si se borró. */
   function refreshDetail(today) {
-    if (els.detailModal.open) renderDetail(today);
+    if (els.detailModal.open) { renderDetail(today); markSelected(); }
   }
 
   function detailState() { return { kind: detailKind, id: detailId, open: els.detailModal.open }; }
@@ -3160,6 +3954,9 @@ VD.ui = (function () {
     openReview: openReview, closeReview: closeReview, renderReviewItem: renderReviewItem,
     renderEmergency: renderEmergency, renderLost: renderLost, renderLegacy: renderLegacy,
     renderEmailMove: renderEmailMove, renderDiscover: renderDiscover, toggleSkipped: toggleSkipped, renderDock: renderDock,
+    renderTrip: renderTrip, renderDataMap: renderDataMap, renderTidy: renderTidy, tidySkip: tidySkip, tidyRestart: tidyRestart,
+    renderUnsaved: renderUnsaved, openRowMenu: openRowMenu, closeRowMenu: closeRowMenu, setOwnerFilter: setOwnerFilter,
+    isSideDetail: isSideDetail,
     setReveal: setReveal, isRevealed: isRevealed,
     openDetail: openDetail, closeDetail: closeDetail, refreshDetail: refreshDetail, detailState: detailState,
     toast: toast

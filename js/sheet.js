@@ -151,7 +151,8 @@ VD.sheet = (function () {
   const HEADER_ALIASES = {
     nombre: 'name', name: 'name', titulo: 'name',
     precio: 'price', importe: 'price', coste: 'price', etiqueta: 'tags', web: 'url', url: 'url',
-    usuario: 'user', email: 'user', correo: 'user', estado: 'status', fechadecompra: 'purchaseDate'
+    usuario: 'user', email: 'user', correo: 'user', estado: 'status', fechadecompra: 'purchaseDate',
+    dequien: 'owner', holder: 'owner', propietario: 'owner', duenio: 'owner'
   };
 
   function headerMap() {

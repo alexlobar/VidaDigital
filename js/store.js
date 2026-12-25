@@ -33,6 +33,11 @@ VD.store = (function () {
   let listeners = [];
   let lastError = null;      // lo consulta app.js tras arrancar
   let writable = true;       // false si el navegador bloquea localStorage
+  /* Datos guardados que no se deben pisar: 'newer' (de una versión más nueva)
+     o 'damaged' (dañados y sin sitio para su copia de rescate). Mientras
+     tanto `writable` es false y se quita al borrar todo. */
+  let blocked = null;
+  let damagedText = null;    // el original dañado que no cupo en las copias de rescate
 
   /* ── Saneado ──────────────────────────────────────────────
      Los datos vienen de localStorage o de una copia importada: son
@@ -403,11 +408,13 @@ VD.store = (function () {
       return remember(res.key, res.salt).then(function () {
         const incoming = Math.floor(Number(res.obj && res.obj.version)) || 1;
         state = cleanState(res.obj);
-        migrate(incoming);
+        // Como en load(): lo de una versión más nueva se ve, pero no se pisa.
+        if (incoming > VERSION) block('newer');
+        else migrate(incoming);
         // Lo guardado es justo lo que se acaba de abrir: ya es la copia.
         sealedText = JSON.stringify(lockedEnvelope);
         lockedEnvelope = null;
-        lastError = null;
+        lastError = blocked ? { type: blocked } : null;
         return true;
       });
     });
@@ -491,6 +498,8 @@ VD.store = (function () {
       const old = localStorage.getItem(BACKUP_KEY);
       if (old) list.push({ kind: 'corrupt', date: null, text: old, legacy: true });
     } catch (e) { /* sin acceso */ }
+    // El que no cupo: sigue en su sitio, sin tocar, hasta que se borre aquí.
+    if (damagedText) list.push({ kind: 'corrupt', date: null, text: damagedText, inPlace: true });
     return list;
   }
 
@@ -498,6 +507,12 @@ VD.store = (function () {
     const list = getRescues();
     const item = list[index];
     if (!item) return;
+    if (item.inPlace) {
+      unblock();
+      save(true);                    // ahora sí: lo de esta sesión ocupa su lugar
+      emit('settings');
+      return;
+    }
     try {
       if (item.legacy) localStorage.removeItem(BACKUP_KEY);
       else localStorage.setItem(RESCUE_KEY, JSON.stringify(readRescues().filter(function (r, i) { return i !== index; })));
@@ -545,6 +560,19 @@ VD.store = (function () {
 
   /* ── Carga y guardado ─────────────────────────────────────── */
 
+  function block(reason) { blocked = reason; writable = false; }
+
+  function unblock() {
+    if (!blocked) return;
+    blocked = null;
+    damagedText = null;
+    lastError = null;
+    writable = true;
+  }
+
+  /** null, 'newer' o 'damaged': por qué no se está guardando nada. */
+  function getBlocked() { return blocked; }
+
   function load() {
     lastError = null;
     let raw = null;
@@ -585,7 +613,7 @@ VD.store = (function () {
       // abriendo datos ya actualizados): el saneado tiraría lo que no
       // conoce. Se enseñan pero no se guarda nada hasta actualizar.
       if (incoming > VERSION) {
-        writable = false;
+        block('newer');
         lastError = { type: 'newer' };
         return state;
       }
@@ -594,11 +622,18 @@ VD.store = (function () {
       save();
     } catch (err) {
       console.error('Datos corruptos en localStorage:', err);
-      // Se conserva el original en las copias de rescate (Ajustes).
-      addRescue('corrupt', raw);
-      lastError = { type: 'corrupt' };
       state = defaultState();
-      save();
+      // Se conserva el original en las copias de rescate (Ajustes). Si no
+      // cabe, no se guarda nada encima: se queda donde está hasta que lo
+      // descargues y lo borres tú.
+      if (addRescue('corrupt', raw)) {
+        lastError = { type: 'corrupt' };
+        save();
+      } else {
+        damagedText = raw;
+        block('damaged');
+        lastError = { type: 'damaged' };
+      }
     }
     return state;
   }
@@ -897,6 +932,7 @@ VD.store = (function () {
     const today = U.todayKey();
     let added = 0;
     let updated = 0;
+    let full = 0;              // filas que no entran porque la sección está llena
     // Cada elemento que ya existía se completa una sola vez, y nunca se
     // empareja con uno creado en esta misma importación: dos filas "Gmail"
     // (personal y trabajo) son dos cuentas, no una pisada por la otra.
@@ -952,13 +988,15 @@ VD.store = (function () {
       } else if (list.length < MAX_ITEMS) {
         const item = cleanItem(kind, Object.assign({}, e.data, { id: U.uid(e.kind), createdAt: today, updatedAt: today }));
         if (item) { list.push(item); added++; }
+      } else {
+        full++;
       }
     });
 
     countChange(added + updated);
     save(true);
     emit('replace');
-    return { added: added, updated: updated };
+    return { added: added, updated: updated, full: full };
   }
 
   function setSetting(key, value) {
@@ -1035,7 +1073,6 @@ VD.store = (function () {
     emit('replace');
   }
 
-  /** Borrar todo: datos y contraseña. Se empieza de cero, sin cifrar. */
   /** Borrar todo: datos, contraseña y copias de rescate. Se empieza de cero, sin cifrar. */
   function reset() {
     cryptoKey = null;
@@ -1046,6 +1083,7 @@ VD.store = (function () {
       localStorage.removeItem(BACKUP_KEY);
       localStorage.removeItem(RESCUE_KEY);
     } catch (e) { /* sin acceso */ }
+    unblock();
     state = defaultState();
     save(true);
     emit('replace');
@@ -1053,7 +1091,7 @@ VD.store = (function () {
 
   return {
     load: load, save: save, flush: flush, subscribe: subscribe, isStale: isStale, schemaVersion: schemaVersion,
-    getRescues: getRescues, removeRescue: removeRescue,
+    getRescues: getRescues, removeRescue: removeRescue, getBlocked: getBlocked, MAX_ITEMS: MAX_ITEMS,
     isEncrypted: isEncrypted, isLocked: isLocked, cryptoAvailable: cryptoAvailable, isEnvelope: isEnvelope,
     unlock: unlock, checkPassword: checkPassword, setPassword: setPassword, removePassword: removePassword,
     forgetAndReset: forgetAndReset, exportNow: exportNow, openBackup: openWithPassword,

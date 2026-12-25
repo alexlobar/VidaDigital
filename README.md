@@ -2,10 +2,13 @@
 
 Tus suscripciones, cuentas, apps, dispositivos, licencias, copias de seguridad y webs en un solo sitio, enlazados entre sí, con el gasto total, lo que vence en los próximos 30 días, qué cuentas no tienen verificación en dos pasos, qué copias tocan y cómo va el cambio de móvil. HTML, CSS y JavaScript vanilla: sin dependencias, sin build, offline, con los datos en `localStorage`.
 
-**Versión documentada: 2.13.0** (18-12-2026) · esquema de datos **1**.
+***Versión documentada: 2.15.0** (25-12-2026) · esquema de datos **1**.
 
 | Versión | Cambios |
 |---|---|
+| 2.15.0 | **Aviso de espacio** al 70 % y al 90 % del almacén que comparten todas las apps, y botón *Espacio de todas tus apps* (Ajustes → Esta instalación) con lo que ocupa cada una en `localStorage` y en IndexedDB. Sale de `js/almacen.js`, común a todas (guía `Plantillas\Indicador-almacenamiento.md`) |
+| 2.14.1 | Arreglos de la revisión: el **Resumen se salía por la derecha** en el móvil con nombres largos (pruebas gratis, ¿las usas?, espacio en la nube). Unos **datos dañados que no caben en las copias de rescate** ya no se pisan: se quedan donde están y no se guarda nada hasta descargarlos y borrarlos en Ajustes. Con contraseña, los datos de una versión más nueva tampoco se pisan. Importar **más de 1.000 por sección** avisa de lo que se queda fuera. La plantilla de Excel trae ejemplo de Documentos |
+| 2.14.0 | **Tarjeta para compartir**: una imagen limpia de cualquier elemento (logo, nombre y los datos que elijas) para mandarla a alguien. Lo privado (usuario, nº de serie, importes, dónde está, notas…) empieza siempre sin marcar. Desde la ficha (*Tarjeta*) o el menú de la fila; en el móvil se comparte, en el ordenador se descarga, y también se puede copiar como texto. **Filas más limpias**: el nombre entero en su línea con el importe a la derecha, los datos debajo y el estado y las etiquetas al final (en el móvil los nombres salían cortados) |
 | 2.13.0 | **Entras con Google, Apple…**: campo *Cómo entras* en las cuentas, etiqueta azul «Con Google» (o «Sin Google») en cada fila y tarjeta «Si pierdes tu cuenta de Google, caen estas N» con cómo está protegida esa cuenta. **Bajas en curso**: fecha en que pediste la baja, si te la confirmaron y el último cobro; si pasa y sigue activa, «¿Te han vuelto a cobrar?». **Espacio en la nube**: GB usados y totales con barra, aviso al 90 % y aviso si pagas dos nubes. **Mapa de tus datos**: dónde están tus fotos, contactos, documentos, chats y contraseñas y si tienen copia. **De quién es** en todas las secciones, con filtro y agrupación. **Cambios sin copia**: puntito en la cabecera que hace la copia. **Alto contraste** en *Ajustes → Apariencia*. **Antes de un viaje**: documentos que caducan antes de volver y lista para marcar. **Limpieza de cuentas** una a una. **Pulsación larga** en una fila (Editar, Duplicar, Archivar, Copiar usuario, Abrir web). **Botones grandes** arriba en la ficha. **Barra de «completo»** en cada fila. **Iconos propios** en SVG. **Dos columnas** en tablet y ordenador (lista y ficha al lado) |
 | 2.12.0 | Sección **Documentos** (DNI, pasaporte, carnet, certificado digital… con aviso 3 meses antes de caducar; sin números). **Último cambio de contraseña** en las cuentas (aviso al año en las importantes, botón «He cambiado la contraseña hoy»). **Cambio de correo**: lista de todo lo que usa el correo antiguo y «✓ Pasada» lo cambia al nuevo. **¿Tienes cuenta en…?**: 97 servicios habituales en España para descubrir cuentas olvidadas. **Agrupar las listas** por categoría, correo, estado, método de pago o sin grupos. **Barra inferior** opcional en el móvil. Marca **Nuevo / Editado** de esta semana. **Arrastrar para ordenar** en *Ajustes → Resumen*. Categorías de cuenta nuevas: viajes y suministros |
 | 2.11.0 | **¿Las usas?**: una pregunta al mes por suscripción (Sí / No); con 2 meses sin usarla, sugiere la baja con lo que ahorrarías, y la ficha enseña el historial. **Salud digital**: nota de 0 a 100 (verificación, recuperación, correos, copias, copia de la app y revisión) con las tareas que más suman. **¿Y si pierdo el móvil?**: pasos en orden y qué cuentas dependen del teléfono. **Legado digital**: campo *Si me pasa algo* en las cuentas, persona de confianza y página imprimible. **Franja «Hoy»** arriba del Resumen. **Modo discreto** (difumina importes, correos y notas; 👁 los enseña). **Tema automático** como el del móvil |
@@ -41,6 +44,7 @@ css/styles.css         Estilos en 13 secciones; tokens en :root
 js/utils.js            Fechas, dinero, DOM, catálogos, KINDS y LA VERSIÓN
 js/logos.js            Logos de marca (Simple Icons, CC0) y cómo encontrar el de cada elemento
 js/icons.js            Iconos de línea propios (SVG) para secciones, menús y botones
+js/card.js             La tarjeta en imagen: qué datos ofrece y cómo se dibuja
 js/store.js            localStorage: carga, saneado, migraciones y escritura
 js/calc.js             Gasto, próximos cobros, caducidades, seguridad, copias y cambios de equipo
 js/sheet.js            Formato Excel: columnas, plantilla y lectura de lo pegado o importado
@@ -48,7 +52,7 @@ js/ui.js               Todo lo que toca el DOM
 js/app.js              Eventos, exportación/importación y arranque
 ```
 
-Orden de carga = orden de dependencia: `utils → logos → icons → store → calc → sheet → ui → app`.
+Orden de carga = orden de dependencia: `utils → logos → icons → card → store → calc → sheet → ui → app`.
 
 ## Pantallas
 
@@ -173,9 +177,9 @@ Cada lista se agrupa por categoría en el orden del catálogo, y a partir de 6 e
 
 | Dónde | Qué |
 |---|---|
-| `js/utils.js` | `VERSION = '2.13.0'` y `BUILD_DATE` — la fuente de verdad |
-| `sw.js` | `CACHE = 'vida-digital-v2.13.0'` |
-| `index.html` | `<html data-build="2.13.0">` |
+| `js/utils.js` | `VERSION = '2.15.0'` y `BUILD_DATE` — la fuente de verdad |
+| `sw.js` | `CACHE = 'vida-digital-v2.15.0'` |
+| `index.html` | `<html data-build="2.15.0">` |
 
 Si no coinciden, la app avisa al arrancar de que el navegador ha mezclado versiones.
 

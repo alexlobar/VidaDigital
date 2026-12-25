@@ -2,7 +2,7 @@
 <!-- data-build tiene que coincidir con VERSION en js/utils.js y con CACHE en
      sw.js. Si el navegador sirve un index.html de una versión y unos .js de
      otra, la app lo detecta y avisa en vez de quedarse sin responder. -->
-<html lang="es" data-theme="dark" data-build="2.13.0">
+<html lang="es" data-theme="dark" data-build="2.15.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -625,6 +625,8 @@
             <span class="build__value" id="buildCache">—</span>
           </div>
           <p class="settings__note" id="buildHint" hidden></p>
+          <!-- js/almacen.js abre el desglose de todas las apps. -->
+          <div class="btn-row"><button type="button" class="btn" data-almacen>Espacio de todas tus apps</button></div>
         </details>
 
         <details class="card settings fold" data-fold="borrar">
@@ -870,8 +872,31 @@
       <div class="modal__body modal__body--single detail" id="detailBody"></div>
       <footer class="modal__foot">
         <span class="spacer"></span>
+        <button type="button" class="btn" id="btnDetailCard"><span data-icon="photo"></span> Tarjeta</button>
         <button type="button" class="btn" id="btnDetailDone">Cerrar</button>
         <button type="button" class="btn btn--primary" id="btnDetailEdit">✏️ Editar</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- ══ TARJETA PARA COMPARTIR ══
+       Una imagen limpia de un elemento. Lo privado empieza sin marcar.
+       ui.openCard pinta, card.js dibuja y app.js comparte o descarga. -->
+  <dialog class="modal modal--small" id="cardModal" aria-labelledby="cardTitle">
+    <div class="modal__form">
+      <header class="modal__head">
+        <h2 class="modal__title" id="cardTitle">Tarjeta para compartir</h2>
+        <button type="button" class="icon-btn" id="btnCardClose" aria-label="Cerrar">✕</button>
+      </header>
+      <div class="modal__body modal__body--single">
+        <canvas class="share-card__canvas" id="cardCanvas" role="img" aria-label="Vista previa"></canvas>
+        <div id="cardFields"></div>
+      </div>
+      <p class="share-card__status" id="cardStatus" role="status"></p>
+      <footer class="modal__foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="btnCardCopy"><span data-icon="copy"></span> Copiar texto</button>
+        <button type="button" class="btn btn--primary" id="btnCardShare"><span data-icon="photo"></span><span>Descargar imagen</span></button>
       </footer>
     </div>
   </dialog>
@@ -963,10 +988,12 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <!-- Orden de carga = orden de dependencia: utils → logos → icons → store → calc → sheet → ui → app -->
+  <!-- Orden de carga = orden de dependencia: utils → logos → icons → card → store → calc → sheet → ui → app -->
+  <script src="js/almacen.js" data-app="Vida digital"></script>
   <script src="js/utils.js"></script>
   <script src="js/logos.js"></script>
   <script src="js/icons.js"></script>
+  <script src="js/card.js"></script>
   <script src="js/store.js"></script>
   <script src="js/calc.js"></script>
   <script src="js/sheet.js"></script>

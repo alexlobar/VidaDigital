@@ -79,6 +79,8 @@ VD.sheet = (function () {
                lastUsed: '10/11/2026', lastCharged: '10/11/2026', chargeEvery: 'Sin aviso' },
     licenses: { name: 'Office 2021', category: 'Ofimática', keyWhere: 'Correo de compra',
                 seller: 'Microsoft Store', purchaseDate: '15/01/2025' },
+    docs: { name: 'Pasaporte', category: 'Pasaporte', expires: '15/06/2030', issued: '15/06/2020',
+            where: 'Carpeta de papeles', renew: 'Cita previa en la comisaría', url: 'citapreviadnie.es' },
     copies: { name: 'Fotos del móvil', category: 'Fotos y vídeos', where: 'Google Fotos',
               method: 'Automática (solo comprobarla)', frequency: 'Cada mes', lastDate: '01/11/2026' },
     webs: { name: 'Hábitos', category: 'Apps publicadas', url: 'alexlobar.github.io/Habitos/',

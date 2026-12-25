@@ -180,6 +180,7 @@ VD.app = (function () {
       UI.toast('Es una copia: cambia lo que haga falta y pulsa Guardar.', { icon: '⧉' });
     } else if (act === 'archive') toggleArchived(kindId, id);
     else if (act === 'copy') copyText(item.user || item.account || '');
+    else if (act === 'card') UI.openCard(kindId, item, today);
   }
 
   /* ── Cambio de correo ─────────────────────────────────────── */
@@ -318,7 +319,7 @@ VD.app = (function () {
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.opacity = '0';
-    (UI.els.detailModal.open ? UI.els.detailModal : document.body).appendChild(area);
+    (UI.els.cardModal.open ? UI.els.cardModal : UI.els.detailModal.open ? UI.els.detailModal : document.body).appendChild(area);
     area.select();
     let ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
@@ -349,7 +350,9 @@ VD.app = (function () {
     read.data.editedAt = today;   // para la marca «Editado» de esta semana
     const saved = S.saveItem(read.kind, read.data);
     if (!saved) {
-      UI.toast('No se ha podido guardar: revisa los datos.', { type: 'error', icon: '⚠️' });
+      UI.toast(isNew && S.getItems(read.kind).length >= S.MAX_ITEMS
+        ? 'Esta sección ya tiene ' + S.MAX_ITEMS + ' elementos, el máximo. Borra alguno para añadir otro.'
+        : 'No se ha podido guardar: revisa los datos.', { type: 'error', icon: '⚠️' });
       return;
     }
     UI.closeForm();
@@ -722,6 +725,43 @@ VD.app = (function () {
     UI.toast(S.isEncrypted() ? 'Copia cifrada descargada.' : 'Copia descargada.', { type: 'success', icon: '↓' });
   }
 
+  /* ── Tarjeta para compartir ───────────────────────────────
+     Mismas reglas que la copia: la imagen se hace al momento
+     (card.png no espera a nada) y va sola, sin título ni texto. ── */
+
+  function shareCard() {
+    const p = UI.cardPayload();
+    const blob = VD.card.png(UI.els.cardCanvas);
+    const name = (U.plain(p.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tarjeta') + '.png';
+    const save = function (message) {
+      download(name, blob, 'image/png');
+      UI.cardMessage(message);
+    };
+    if (canShareFiles()) {
+      const file = new File([blob], name, { type: 'image/png' });
+      let ok = false;
+      try { ok = navigator.canShare({ files: [file] }); } catch (e) { ok = false; }
+      if (ok) {
+        navigator.share({ files: [file] })
+          .then(function () { UI.cardMessage('Tarjeta enviada.'); })
+          .catch(function (err) {
+            if (err && err.name === 'AbortError') return;      // cerraste el menú
+            save('No se pudo compartir: la imagen se ha descargado.');
+          });
+        return;
+      }
+    }
+    save('Imagen descargada: ' + name);
+  }
+
+  function copyCard() {
+    const text = VD.card.text(UI.cardPayload());
+    const done = function () { UI.cardMessage('Texto copiado: pégalo en el chat.'); };
+    const old = function () { if (copyFallback(text)) done(); else UI.cardMessage('No se pudo copiar el texto.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, old);
+    else old();
+  }
+
   function csvCell(value) {
     const s = VD.sheet.safeCell(value);       // sin fórmulas: "=…" entra como texto
     return /[",;\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -787,6 +827,7 @@ VD.app = (function () {
 
   function runImport(e) {
     e.preventDefault();
+    if (importBlocked()) return;
     const text = UI.els.importText.value;
     if (!text.trim()) { UI.importResult('Pega primero las celdas copiadas de Excel o elige un CSV.', true); return; }
 
@@ -819,12 +860,25 @@ VD.app = (function () {
     const done = S.importItems(res.entries);
     UI.els.importText.value = '';
     UI.closeImport();
-    UI.toast('Importado: ' + done.added + ' nuevos' + (done.updated ? ' y ' + done.updated + ' completados' : '') + '.',
-             { type: 'success', icon: '📥', duration: 6000 });
+    UI.toast('Importado: ' + done.added + ' nuevos' + (done.updated ? ' y ' + done.updated + ' completados' : '') + '.' +
+             (done.full ? ' No han entrado ' + done.full + ': el máximo es ' + S.MAX_ITEMS + ' por sección.' : ''),
+             done.full ? { type: 'error', icon: '⚠️', duration: 12000 } : { type: 'success', icon: '📥', duration: 6000 });
+  }
+
+  /** Con el guardado parado, importar diría «hecho» sin guardar nada. */
+  function importBlocked() {
+    const why = S.getBlocked();
+    if (!why) return false;
+    UI.toast(why === 'newer'
+      ? 'Ahora no se guarda nada: actualiza la app (ciérrala y ábrela con conexión) y vuelve a importar.'
+      : 'Ahora no se guarda nada: en Ajustes → Copias de rescate, descarga los datos dañados, bórralos de ahí y vuelve a importar.',
+      { type: 'error', icon: '⚠️', duration: 12000 });
+    return true;
   }
 
   /** Reemplaza todo por una copia ya abierta (descifrada si lo estaba). */
   function applyBackup(parsed) {
+    if (importBlocked()) return;
     const looksRight = parsed && typeof parsed === 'object' &&
       U.KINDS.some(function (k) { return Array.isArray(parsed[k.id]); });
     if (!looksRight) {
@@ -841,7 +895,12 @@ VD.app = (function () {
     const count = U.KINDS.reduce(function (n, k) {
       return n + (Array.isArray(parsed[k.id]) ? parsed[k.id].length : 0);
     }, 0);
-    if (!window.confirm('La copia tiene ' + count + ' elementos y reemplazará todo lo que hay ahora. ¿Continuar?')) return;
+    // Una sección con más del máximo perdería el resto: se dice antes.
+    const over = U.KINDS.filter(function (k) { return Array.isArray(parsed[k.id]) && parsed[k.id].length > S.MAX_ITEMS; })
+      .map(function (k) { return k.name + ' tiene ' + parsed[k.id].length + ': se quedarán fuera ' + (parsed[k.id].length - S.MAX_ITEMS); });
+    if (!window.confirm('La copia tiene ' + count + ' elementos y reemplazará todo lo que hay ahora.' +
+                        (over.length ? '\n\n⚠️ Caben ' + S.MAX_ITEMS + ' por sección. ' + over.join('. ') + '.' : '') +
+                        ' ¿Continuar?')) return;
 
     S.replaceState(parsed);
     UI.closeForm();
@@ -942,6 +1001,7 @@ VD.app = (function () {
     const r = S.getRescues()[index];
     if (!r) return;
     if (!window.confirm('¿Borrar esta copia de rescate? ' +
+                        (r.inPlace ? 'Los datos dañados se pierden y la app vuelve a guardar. Descárgala antes. ' : '') +
                         (r.kind === 'locked' ? 'Sin ella, esos datos cifrados se pierden para siempre.' : 'No se puede deshacer.'))) return;
     S.removeRescue(index);
     UI.renderSettings(today);
@@ -1235,6 +1295,20 @@ VD.app = (function () {
       const item = st.kind ? S.getItem(st.kind, st.id) : null;
       if (item) UI.openForm(st.kind, item);
     });
+    // Tarjeta para compartir: desde la ficha o el menú de la fila.
+    els.btnDetailCard.addEventListener('click', function () {
+      const st = UI.detailState();
+      const item = st.kind ? S.getItem(st.kind, st.id) : null;
+      if (item) UI.openCard(st.kind, item, today);
+    });
+    els.cardFields.addEventListener('change', function (e) {
+      if (e.target.dataset.cardField) UI.toggleCardField(e.target.dataset.cardField, e.target.checked);
+    });
+    els.btnCardShare.querySelector('span:last-child').textContent = canShareFiles() ? 'Compartir imagen' : 'Descargar imagen';
+    els.btnCardShare.addEventListener('click', shareCard);
+    els.btnCardCopy.addEventListener('click', copyCard);
+    els.btnCardClose.addEventListener('click', UI.closeCard);
+    els.cardModal.addEventListener('click', function (e) { if (e.target === els.cardModal) UI.closeCard(); });
     els.btnDetailClose.addEventListener('click', UI.closeDetail);
     els.btnDetailDone.addEventListener('click', UI.closeDetail);
     els.detailModal.addEventListener('click', function (e) {
@@ -1277,7 +1351,7 @@ VD.app = (function () {
     // Esc cierra la ficha cuando está al lado (no es una ventana modal).
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && els.detailModal.open && els.detailModal.classList.contains('modal--side') &&
-          !els.itemModal.open) UI.closeDetail();
+          !els.itemModal.open && !els.cardModal.open) UI.closeDetail();
     });
     els.setTodayStrip.addEventListener('change', function () { S.setSetting('todayStrip', els.setTodayStrip.checked); });
     // Legado: se guarda al salir del campo (no a cada letra: el saneado recorta espacios).
@@ -1398,7 +1472,7 @@ VD.app = (function () {
     const els = UI.els;
     const lockTyping = !els.lockScreen.hidden && !!els.lockInput.value;
     return els.itemModal.open || els.pwModal.open || els.importModal.open || els.reviewModal.open ||
-           els.detailModal.open || lockTyping;
+           els.detailModal.open || els.cardModal.open || lockTyping;
   }
 
   function safeReload() {
@@ -1590,6 +1664,9 @@ VD.app = (function () {
     if (err && err.type === 'corrupt') {
       UI.toast('Había datos dañados: se empezó de cero y el original está en Ajustes → Copias de rescate.',
                { type: 'error', icon: '⚠️', duration: 8000 });
+    } else if (err && err.type === 'damaged') {
+      UI.toast('Hay datos dañados y no queda sitio para apartarlos. No se han tocado, pero no se guardará nada hasta que los descargues y los borres en Ajustes → Copias de rescate.',
+               { type: 'error', icon: '⚠️', duration: 20000 });
     } else if (err && err.type === 'newer') {
       UI.toast('Estos datos son de una versión más nueva de la app: se ven, pero no se guardará nada hasta que la actualices (ciérrala y ábrela con conexión).',
                { type: 'error', icon: '⚠️', duration: 12000 });

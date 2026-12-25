@@ -91,7 +91,8 @@ VD.ui = (function () {
       'cancelsCard', 'cancelsLine', 'cancelsList', 'cloudCard', 'cloudLine', 'cloudList',
       'signinCard', 'signinLine', 'signinList', 'datamapCard', 'datamapLine', 'datamapList',
       'tidyCard', 'tidyLine', 'btnTidy', 'tripBody', 'datamapBody', 'tidyBody',
-      'setContrast', 'setFillBar', 'btnUnsaved', 'detailActions', 'rowMenu', 'ownerList'
+      'setContrast', 'setFillBar', 'btnUnsaved', 'detailActions', 'rowMenu', 'ownerList',
+      'btnDetailCard', 'cardModal', 'cardCanvas', 'cardFields', 'cardStatus', 'btnCardClose', 'btnCardCopy', 'btnCardShare'
     ];
     // Todas las listas comparten estructura: sus ids salen del catálogo.
     U.KINDS.forEach(function (k) {
@@ -458,6 +459,7 @@ VD.ui = (function () {
     m.appendChild(act('edit', 'edit', 'Editar'));
     m.appendChild(act('duplicate', 'duplicate', 'Duplicar'));
     m.appendChild(act('archive', 'archive', it.archived ? 'Desarchivar' : 'Archivar'));
+    m.appendChild(act('card', 'photo', 'Tarjeta para compartir'));
     if (user) m.appendChild(act('copy', 'copy', 'Copiar usuario'));
     if (web) {
       m.appendChild(el('a', { class: 'row-menu__item', role: 'menuitem', href: web, target: '_blank', rel: 'noopener noreferrer',
@@ -1742,6 +1744,12 @@ VD.ui = (function () {
       title: f.done + ' de ' + f.total + ' datos clave apuntados'
     }) : null;
 
+    // El nombre manda: va en su línea, entero, solo con el importe al lado.
+    // El estado y las etiquetas, juntos y debajo de los datos.
+    const counting = d.countdown !== undefined && !it.archived;
+    const states = [d.badge && !counting ? el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }) : null]
+      .concat(d.chips.map(chipEl), [freshTag(it, today)]).filter(Boolean);
+
     const main = el('button', {
       type: 'button', class: 'item' + (d.dim || it.archived ? ' item--dim' : '') + (d.trial ? ' item--trial' : ''),
       'data-kind': kind.id, 'data-id': it.id
@@ -1754,21 +1762,17 @@ VD.ui = (function () {
           d.star ? el('span', { class: 'item__star', title: 'Importante', text: ' ★' }) : null,
           // Tiene notas: se leen enteras en su ficha.
           it.notes ? el('span', { class: 'item__has-notes', title: 'Tiene notas', 'aria-label': '(tiene notas)', text: ' 📝' }) : null,
-          freshTag(it, today)
+          d.value && !counting ? el('span', { class: 'item__value', text: d.value }) : null
         ]),
         fill,
-        d.chips.length ? el('span', { class: 'item__chips' }, d.chips.map(chipEl)) : null,
-        d.meta.length ? el('span', { class: 'item__meta', text: d.meta.join(' · ') }) : null,
+        // Icono y dato van juntos: que no quede un 👤 solo al final de la línea.
+        d.meta.length ? el('span', { class: 'item__meta', text: d.meta.join(' · ').replace(/(👤|📍|🛟|☁️|🔗|🔑|🎁) /gu, '$1\u00a0') }) : null,
         d.meter !== undefined ? meter(d.meter) : null,
+        states.length ? el('span', { class: 'item__chips' }, states) : null,
         tags
       ]),
-      el('span', { class: 'item__side' }, d.countdown !== undefined && !it.archived
-        // Prueba gratis: la cuenta atrás, grande, en vez de precio e insignia.
-        ? [countdownEl(d.countdown, true)]
-        : [
-          d.value ? el('span', { class: 'item__value', text: d.value }) : null,
-          d.badge ? el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }) : null
-        ])
+      // Prueba gratis: la cuenta atrás, grande, en vez de precio e insignia.
+      counting ? el('span', { class: 'item__side' }, [countdownEl(d.countdown, true)]) : null
     ]);
 
     // Al cambiar de móvil u ordenador se marcan decenas seguidas: un toque
@@ -3865,6 +3869,72 @@ VD.ui = (function () {
 
   function detailState() { return { kind: detailKind, id: detailId, open: els.detailModal.open }; }
 
+  /* ── Tarjeta para compartir ───────────────────────────────
+     Vista previa y casillas: qué datos salen en la imagen. Los privados
+     empiezan sin marcar cada vez. El dibujo está en card.js; compartir y
+     descargar, en app.js. ─────────────────────────────────── */
+
+  let cardData = null;      // { name, sub, logo, all: [{key,label,text,on,private}], date }
+
+  function openCard(kindId, it, today) {
+    const kind = U.kindById(kindId);
+    const slug = VD.logos.find(it);
+    const logo = slug ? VD.logos.get(slug) : null;
+    cardData = {
+      name: it.name,
+      sub: kind.one.charAt(0).toUpperCase() + kind.one.slice(1) + ' · ' + catOf(kind, it).name,
+      logo: {
+        bg: logo ? logo.bg : 'hsl(' + hueOf(it.name) + ', 42%, 36%)', fg: logo ? logo.fg : '#FFFFFF',
+        path: logo ? logo.path : null, text: (logo && logo.text) || initials(it.name)
+      },
+      all: VD.card.fields(kind, it), date: today
+    };
+    els.cardFields.textContent = '';
+    const group = function (title, list) {
+      if (!list.length) return;
+      els.cardFields.appendChild(el('fieldset', { class: 'share-card__group' }, [
+        el('legend', { class: 'field__label', text: title }),
+        el('div', { class: 'share-card__checks' }, list.map(function (f) {
+          return el('label', { class: 'share-card__check' }, [
+            el('input', { type: 'checkbox', 'data-card-field': f.key, checked: f.on }), el('span', { text: f.label })]);
+        }))
+      ]));
+    };
+    group('Qué sale en la tarjeta', cardData.all.filter(function (f) { return !f.private; }));
+    group('Privado: solo si lo marcas', cardData.all.filter(function (f) { return f.private; }));
+    paintCard();
+    if (typeof els.cardModal.showModal === 'function') els.cardModal.showModal();
+    else els.cardModal.setAttribute('open', '');
+  }
+
+  /** Lo elegido, listo para card.draw y card.text. */
+  function cardPayload() {
+    return { name: cardData.name, sub: cardData.sub, logo: cardData.logo, date: cardData.date,
+             rows: cardData.all.filter(function (f) { return f.on; }) };
+  }
+
+  function paintCard() {
+    const p = cardPayload();
+    VD.card.draw(els.cardCanvas, p);
+    els.cardCanvas.setAttribute('aria-label', 'Vista previa. ' + VD.card.text(p).replace(/\n/g, '. '));
+    els.cardStatus.textContent = p.rows.some(function (f) { return f.private; })
+      ? 'Lleva datos privados: mándala solo a quien deba verlos.' : '';
+  }
+
+  function toggleCardField(key, on) {
+    if (!cardData) return;
+    cardData.all.forEach(function (f) { if (f.key === key) f.on = on; });
+    paintCard();
+  }
+
+  function cardMessage(text) { els.cardStatus.textContent = text; }
+
+  function closeCard() {
+    if (!els.cardModal.open) return;
+    if (typeof els.cardModal.close === 'function') els.cardModal.close();
+    else els.cardModal.removeAttribute('open');
+  }
+
   /* ── Revisión trimestral ──────────────────────────────────
      app.js lleva la cola y decide; aquí solo se pinta el elemento que
      toca y se abre o cierra el diálogo. ───────────────────── */
@@ -3957,6 +4027,7 @@ VD.ui = (function () {
     renderTrip: renderTrip, renderDataMap: renderDataMap, renderTidy: renderTidy, tidySkip: tidySkip, tidyRestart: tidyRestart,
     renderUnsaved: renderUnsaved, openRowMenu: openRowMenu, closeRowMenu: closeRowMenu, setOwnerFilter: setOwnerFilter,
     isSideDetail: isSideDetail,
+    openCard: openCard, closeCard: closeCard, cardPayload: cardPayload, toggleCardField: toggleCardField, cardMessage: cardMessage,
     setReveal: setReveal, isRevealed: isRevealed,
     openDetail: openDetail, closeDetail: closeDetail, refreshDetail: refreshDetail, detailState: detailState,
     toast: toast

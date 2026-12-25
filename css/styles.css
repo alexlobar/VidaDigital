@@ -226,7 +226,9 @@ a { color: var(--accent-text); }
 .welcome__title { font-weight: 700; font-size: var(--fs-lg); }
 .welcome__text { color: var(--text-muted); margin: var(--sp-1) 0 var(--sp-3); }
 
-.home-grid { display: grid; gap: var(--sp-3); }
+/* minmax(0, 1fr) y no una columna automática: con «auto», un nombre largo
+   en una sola línea ensancha la columna y la página se sale en el móvil. */
+.home-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .home-grid .card + .card { margin-top: 0; }
 
 /* Discreto: es un dato más, no el titular de la pantalla. */
@@ -281,7 +283,7 @@ a { color: var(--accent-text); }
   background: var(--accent); border-radius: inherit;
 }
 
-.events { display: grid; gap: var(--sp-1); }
+.events { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
 .events:empty { display: none; }
 .security__line { font-size: var(--fs-md); }
 .security__line + .events { margin-top: var(--sp-3); }
@@ -1065,7 +1067,7 @@ details[open] > .settings__summary { margin-bottom: 0; }
 .health__task .event__name { white-space: normal; }
 
 /* ── 11q. ¿LAS USAS? ───────────────────────────────────────── */
-.usage { display: grid; gap: var(--sp-1); margin-top: var(--sp-3); }
+.usage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin-top: var(--sp-3); }
 .usage:empty { display: none; }
 .usage__row { display: flex; align-items: center; gap: var(--sp-3); padding: 4px 0; }
 .usage__name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1187,7 +1189,9 @@ details[open] > .settings__summary { margin-bottom: 0; }
 .reveal-btn.is-on { color: var(--accent-text); }
 
 /* Etiquetas de la fila: cómo entras (Con Google destaca) y de quién es. */
-.item__chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+.item__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 5px; }
+.item__chips .fresh { margin-left: 0; }
+.item__name > .item__value { margin-left: auto; padding-left: var(--sp-2); }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
   font-size: var(--fs-xs); font-weight: 700; line-height: 1.5;
@@ -1228,13 +1232,13 @@ details[open] > .settings__summary { margin-bottom: 0; }
 .meter--danger .meter__fill { background: var(--danger); }
 .item__body .meter { max-width: 220px; height: 4px; }
 
-.cloud-list { display: grid; gap: var(--sp-1); }
+.cloud-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
 .cloud-row {
   width: 100%; display: flex; align-items: center; gap: var(--sp-3); text-align: left;
   background: none; border: 0; border-radius: var(--radius-sm); padding: var(--sp-2);
 }
 .cloud-row:hover { background: var(--surface-2); }
-.cloud-row__body { flex: 1; min-width: 0; display: grid; }
+.cloud-row__body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .cloud-row__top { display: flex; align-items: baseline; gap: var(--sp-2); }
 .cloud-row__name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cloud-row__pct { font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -1242,7 +1246,7 @@ details[open] > .settings__summary { margin-bottom: 0; }
 .cloud-row__meta { font-size: var(--fs-xs); color: var(--text-muted); }
 
 /* Entras con Google, Apple… */
-.signin-list { display: grid; gap: var(--sp-3); }
+.signin-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .signin { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .signin:first-child { padding-top: 0; border-top: 0; }
 .signin__head { display: flex; align-items: center; gap: var(--sp-2); }
@@ -1406,6 +1410,19 @@ button.signin__own:hover { text-decoration: underline; }
   .item.is-selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 }
 
+/* Tarjeta para compartir (2.14). */
+.share-card__canvas {
+  display: block; width: 100%; height: auto; max-width: 340px; margin: 0 auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.share-card__group { border: 0; margin: var(--sp-3) 0 0; padding: 0; }
+.share-card__group legend { padding: 0; margin-bottom: var(--sp-2); }
+.share-card__checks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-3); }
+.share-card__check { display: flex; align-items: center; gap: var(--sp-2); min-height: 38px; font-size: var(--fs-sm); cursor: pointer; }
+.share-card__check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.share-card__status { padding: 0 var(--sp-4) var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.share-card__status:empty { display: none; }
+
 /* Alto contraste (Ajustes → Apariencia): textos más fuertes, bordes
    marcados y el foco bien visible. Solo cambia tokens y bordes. */
 :root[data-contrast="on"] {
@@ -1509,6 +1526,6 @@ button.signin__own:hover { text-decoration: underline; }
 }
 @media (min-width: 900px) {
   .main { padding: var(--sp-5) var(--sp-6) calc(var(--sp-6) + 72px); }
-  .home-grid { grid-template-columns: 1fr 1fr; align-items: start; }
+  .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .migration { grid-column: 1 / -1; }
 }

@@ -60,7 +60,8 @@ VD.ui = (function () {
       'migrationActions', 'btnResetMigration', 'cleanupCard', 'cleanupLine', 'cleanupList',
       'copiesCard', 'copiesLine', 'copiesHomeList', 'careCard', 'careLine', 'careList',
       'pcCard', 'pcLine', 'pcTrack', 'pcFill', 'pcList', 'pcActions', 'btnResetPc',
-      'globalSearch', 'globalResults', 'homeBody', 'homeGrid', 'spendCard', 'upcomingCard', 'securityCard',
+      'globalSearch', 'globalResults', 'homeBody', 'homeGrid', 'homeMore', 'homeMoreCount',
+      'mosaic', 'setMosaic', 'spendCard', 'upcomingCard', 'securityCard',
       'setAccent', 'layoutSections', 'layoutCards', 'btnShareJson', 'btnItemDuplicate',
       'pwStatus', 'btnPwSet', 'btnPwChange', 'btnPwRemove',
       'pwModal', 'pwForm', 'pwTitle', 'pwIntro', 'pwCurrentField', 'pwCurrentLabel', 'pwCurrent',
@@ -173,6 +174,8 @@ VD.ui = (function () {
       });
     }
 
+    VD.home.init({ describe: describe, relative: relative, weekDate: weekDate, trialLeft: trialLeft,
+                   icon: icon, logoEl: logoEl, meter: meter });
     initSwipe();
     initLongPress();
     buildFolds();
@@ -264,13 +267,13 @@ VD.ui = (function () {
     const standalone = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
     return {
       apariencia: [{ auto: 'Tema automático', light: 'Tema claro', dark: 'Tema oscuro' }[s.theme], accent ? accent.name : '',
-                   { grande: 'menú grande', normal: 'menú normal', pequeno: 'menú pequeño' }[s.tileSize],
+                   s.homeMenu === 'inventario' ? 'menú de inventario' : { grande: 'menú grande', normal: 'menú normal', pequeno: 'menú pequeño' }[s.tileSize],
                    s.density === 'compact' ? 'listas compactas' : 'listas cómodas',
                    s.discreet === 'on' ? 'modo discreto' : '',
                    s.contrast === 'on' ? 'alto contraste' : ''].filter(Boolean).join(' · '),
       resumen: count(s.homeSections, U.KINDS.length) + ' de ' + U.KINDS.length + ' secciones · ' +
                count(s.homeCards, U.HOME_CARDS.length) + ' de ' + U.HOME_CARDS.length + ' tarjetas' +
-               (s.todayStrip ? ' · franja Hoy' : ''),
+               (s.todayStrip ? ' · franja Hoy' : '') + (s.mosaicOn ? ' · mosaico' : ''),
       contrasena: !S.cryptoAvailable() ? 'No disponible en este navegador'
                 : enc ? '🔒 Activada: datos y copias cifrados' : 'Sin contraseña: tus datos no van cifrados',
       emergencia: mails || important
@@ -905,13 +908,7 @@ VD.ui = (function () {
     }
 
     // Lo que se cobra de aquí a fin de mes (sin las pruebas en curso).
-    const d = U.fromKey(today);
-    const end = U.addDaysKey(today, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate());
-    const due = C.live(state).subs.reduce(function (t, s) {
-      if (!s.active || C.inTrial(s, today)) return t;
-      const next = C.nextCharge(s, today);
-      return next && next <= end ? t + (C.myAmount(s) || 0) : t;
-    }, 0);
+    const due = C.dueThisMonth(state, today);
     if (due && visible('upcomingCard')) chips.push({ icon: '💳', text: U.money(due) + ' hasta fin de mes', to: 'upcomingCard', tone: 'money' });
 
     if (h && visible('healthCard')) {
@@ -1114,6 +1111,8 @@ VD.ui = (function () {
   }
 
   /* ── Resumen ──────────────────────────────────────────────── */
+
+  let moreReady = false;     // «Más detalles»: se abre o no una vez; luego manda lo que toques
 
   function renderHome(today) {
     const state = S.getState();
@@ -1376,12 +1375,21 @@ VD.ui = (function () {
     // Después de decidir qué tarjetas se ven: la franja solo lleva a las visibles.
     renderToday(state, today, health, usage);
 
-    // El menú: un recuadro por sección con su dato más útil. Su tamaño
-    // (grande, normal, pequeño) se elige en Ajustes → Apariencia.
+    // Cuántas tarjetas hay detrás de «Más detalles»; sin ninguna, sobra.
+    const shown = U.HOME_CARDS.filter(function (c) { return els[c.id + 'Card'] && !els[c.id + 'Card'].hidden; }).length;
+    els.homeMore.hidden = !shown;
+    els.homeMoreCount.textContent = many(shown, 'tarjeta', 'tarjetas');
+    if (!moreReady) { els.homeMore.open = S.getSettings().moreOpen; moreReady = true; }
+
+    // El menú: el inventario (una fila por sección, home.js) o los
+    // recuadros en tres tamaños. Se elige en Ajustes → Apariencia.
     const sections = S.getSettings().homeSections;
+    const inventory = S.getSettings().homeMenu === 'inventario';
+    els.homeTiles.className = inventory ? 'inv' : 'tiles';
     els.homeTiles.dataset.size = S.getSettings().tileSize;
     els.homeTiles.textContent = '';
-    sections.order.map(U.kindById).forEach(function (k) {
+    if (inventory) VD.home.renderInventory(els.homeTiles, state, today);
+    else sections.order.map(U.kindById).forEach(function (k) {
       if (!k || sections.hidden.indexOf(k.id) >= 0) return;
       els.homeTiles.appendChild(el('button', { type: 'button', class: 'tile', 'data-view': k.id }, [
         el('span', { class: 'tile__icon', 'aria-hidden': 'true' }, [icon(k.id)]),
@@ -1391,6 +1399,7 @@ VD.ui = (function () {
       ]));
     });
 
+    VD.home.renderMosaic(state, today);
     renderGlobal(today);
   }
 
@@ -2552,13 +2561,14 @@ VD.ui = (function () {
     const s = S.getSettings();
     els.setTheme.value = s.theme;
     els.setDensity.value = s.density;
-    els.setTileSize.value = s.tileSize;
+    els.setTileSize.value = s.homeMenu === 'inventario' ? 'inventario' : s.tileSize;
     els.setDiscreet.value = s.discreet;
     els.setContrast.value = s.contrast;
     els.setFillBar.checked = s.fillBar;
     renderDockPicks(s.dock);
     renderDock();
     els.setTodayStrip.checked = s.todayStrip;
+    els.setMosaic.checked = s.mosaicOn;
     els.setBackup.value = String(s.backupDays);
 
     if (!s.lastExport) {

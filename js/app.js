@@ -285,6 +285,7 @@ VD.app = (function () {
     const card = document.getElementById(id);
     if (!card || card.hidden) return;
     const key = id.replace(/Card$/, '');
+    UI.els.homeMore.open = true;       // la tarjeta vive dentro de «Más detalles»
     if (S.getSettings().foldedCards.indexOf(key) >= 0) toggleCardFold(key);
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -329,6 +330,14 @@ VD.app = (function () {
 
   function copyFailed() {
     UI.toast('No se ha podido copiar: mantén pulsado el texto para copiarlo.', { type: 'error', icon: '⚠️' });
+  }
+
+  /** El mosaico del Resumen: abrir la ventana, añadir, quitar u ordenar. */
+  function mosaicAction(action, key) {
+    if (action === 'open') { VD.home.open(today); return; }
+    const next = VD.home.change(action, key);
+    if (next) S.setSetting('mosaic', next);
+    else UI.toast('Caben ' + U.MOSAIC_MAX + ' datos: quita alguno para poner otro.', { icon: '🧩' });
   }
 
   /** ▾ de una tarjeta del Resumen: plegarla o desplegarla (se recuerda). */
@@ -1126,10 +1135,11 @@ VD.app = (function () {
                                  '[data-accent], [data-layout-move], [data-rescue-download], [data-rescue-delete], ' +
                                  '[data-cancel-confirm], [data-cancel-done], [data-cancel-asked], [data-signin-group], ' +
                                  '[data-owner-filter], [data-trip-reset], [data-tidy], [data-tidy-restart], ' +
-                                 '[data-row-act], [data-row-close], ' +
+                                 '[data-row-act], [data-row-close], [data-mosaic], ' +
                                  '.item[data-id], .event[data-id], .cloud-row[data-id], .signin__own[data-id], .trip__open[data-id]');
       if (!t) return;
-      if (t.dataset.rowAct) rowAction(t.dataset.rowAct, t.dataset.rowKind, t.dataset.rowId);
+      if (t.dataset.mosaic) mosaicAction(t.dataset.mosaic, t.dataset.key);
+      else if (t.dataset.rowAct) rowAction(t.dataset.rowAct, t.dataset.rowKind, t.dataset.rowId);
       else if (t.hasAttribute('data-row-close')) UI.closeRowMenu();   // «Abrir web»: el enlace sigue solo
       else if (t.dataset.cancelConfirm) cancelPatch(t.dataset.cancelConfirm, { cancelConfirmed: true }, 'tiene la baja confirmada.', '✓');
       else if (t.dataset.cancelDone) cancelPatch(t.dataset.cancelDone, { active: false }, 'dada de baja: ya no cuenta en el gasto.', '👋');
@@ -1342,7 +1352,17 @@ VD.app = (function () {
 
     els.setTheme.addEventListener('change', function () { S.setSetting('theme', els.setTheme.value); });
     els.setDensity.addEventListener('change', function () { S.setSetting('density', els.setDensity.value); });
-    els.setTileSize.addEventListener('change', function () { S.setSetting('tileSize', els.setTileSize.value); });
+    // Un solo desplegable: el inventario o los recuadros en sus tres tamaños.
+    els.setTileSize.addEventListener('change', function () {
+      const v = els.setTileSize.value;
+      if (v !== 'inventario') S.setSetting('tileSize', v);
+      S.setSetting('homeMenu', v === 'inventario' ? 'inventario' : 'recuadros');
+    });
+    els.setMosaic.addEventListener('change', function () { S.setSetting('mosaicOn', els.setMosaic.checked); });
+    // «Más detalles»: se recuerda solo si lo abres o cierras tú (no cuando lo abre un dato).
+    els.homeMore.querySelector('summary').addEventListener('click', function () {
+      S.setSetting('moreOpen', !els.homeMore.open);
+    });
     els.setDiscreet.addEventListener('change', function () { S.setSetting('discreet', els.setDiscreet.value); });
     els.setContrast.addEventListener('change', function () { S.setSetting('contrast', els.setContrast.value); });
     els.setFillBar.addEventListener('change', function () { S.setSetting('fillBar', els.setFillBar.checked); });
@@ -1472,7 +1492,7 @@ VD.app = (function () {
     const els = UI.els;
     const lockTyping = !els.lockScreen.hidden && !!els.lockInput.value;
     return els.itemModal.open || els.pwModal.open || els.importModal.open || els.reviewModal.open ||
-           els.detailModal.open || els.cardModal.open || lockTyping;
+           els.detailModal.open || els.cardModal.open || document.getElementById('mosaicModal').open || lockTyping;
   }
 
   function safeReload() {

@@ -237,6 +237,112 @@ VD.calc = (function () {
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
+  /** Lo que se cobra de aquí a fin de mes: tu parte, sin las pruebas en curso. */
+  function dueThisMonth(state, today) {
+    const d = U.fromKey(today);
+    const end = U.addDaysKey(today, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate());
+    return live(state).subs.reduce(function (t, s) {
+      if (!s.active || inTrial(s, today)) return t;
+      const next = nextCharge(s, today);
+      return next && next <= end ? t + (myAmount(s) || 0) : t;
+    }, 0);
+  }
+
+  /* ── Inventario ───────────────────────────────────────────
+     Cuánto tienes de cada sección y cómo está, en una línea. Primero lo
+     que hay que atender; si no hay nada, lo que mejor la describe.
+     { count, text, tone: 'ok' | 'warn' | 'danger' | '', money } ── */
+
+  function plural(n, one, more) { return n + ' ' + (n === 1 ? one : more); }
+
+  /** Lo que caduca: [caducado, caduca pronto] y, si no hay nada, `fine`. */
+  function expiryRow(list, today, soonDays, words, fine) {
+    const soon = U.addDaysKey(today, soonDays);
+    const late = list.filter(function (x) { return x.expires && x.expires < today; }).length;
+    const near = list.filter(function (x) { return x.expires && x.expires >= today && x.expires <= soon; }).length;
+    if (!late && !near) return { text: fine, tone: 'ok' };
+    return { text: [late ? plural(late, words[0], words[1]) : '', near ? plural(near, 'caduca pronto', 'caducan pronto') : ''].filter(Boolean).join(' · '),
+             tone: late ? 'danger' : 'warn' };
+  }
+
+  const DEVICE_WORDS = { uso: ['en uso', 'en uso'], guardado: ['guardado', 'guardados'], prestado: ['prestado', 'prestados'],
+                         vendido: ['vendido', 'vendidos'], roto: ['roto', 'rotos'] };
+
+  const INVENTORY = {
+    subs: function (list, state, today) {
+      const charged = cancels(state, today).filter(function (x) { return x.st.state === 'charged'; }).length;
+      const ending = trials(state, today).running.filter(function (x) { return x.days <= 7; }).length;
+      const month = list.reduce(function (t, s) { return inTrial(s, today) ? t : t + monthly(s); }, 0);
+      return { text: U.money(month) + ' al mes' +
+                 (charged ? ' · ' + plural(charged, 'baja sigue activa', 'bajas siguen activas')
+                  : ending ? ' · ' + plural(ending, 'prueba acaba pronto', 'pruebas acaban pronto') : ''),
+               tone: charged ? 'danger' : ending ? 'warn' : '', money: true };
+    },
+    accounts: function (list, state, today) {
+      const sec = security(state, today);
+      if (sec.important.length) return { text: plural(sec.important.length, 'importante', 'importantes') + ' sin verificación', tone: 'danger' };
+      if (sec.without) return { text: sec.without + ' sin verificación', tone: 'warn' };
+      if (sec.stalePw.length) return { text: plural(sec.stalePw.length, 'contraseña vieja', 'contraseñas viejas'), tone: 'warn' };
+      return { text: 'Todas con verificación', tone: 'ok' };
+    },
+    apps: function (list, state) { return migrationRow(state, 'apps', 'móvil', 'migradas'); },
+    programs: function (list, state) { return migrationRow(state, 'programs', 'ordenador', 'migrados'); },
+    devices: function (list, state, today) {
+      const charge = deviceCare(state, today).toCharge.length;
+      const text = U.DEVICE_STATUS.map(function (s) {
+        const n = list.filter(function (d) { return d.status === s.id; }).length;
+        return n ? plural(n, DEVICE_WORDS[s.id][0], DEVICE_WORDS[s.id][1]) : '';
+      }).filter(Boolean).join(', ');
+      return { text: text + (charge ? ' · ' + charge + ' por cargar' : ''), tone: charge ? 'warn' : '' };
+    },
+    licenses: function (list, state, today) { return expiryRow(list, today, 30, ['caducada', 'caducadas'], 'Todas en vigor'); },
+    docs: function (list, state, today) { return expiryRow(list, today, DOC_DAYS, ['caducado', 'caducados'], 'Todo en vigor'); },
+    copies: function (list, state, today) {
+      const cp = copies(state, today);
+      const soon = cp.pending.length - cp.late;
+      return cp.late ? { text: plural(cp.late, 'atrasada', 'atrasadas'), tone: 'danger' }
+           : soon ? { text: plural(soon, 'toca', 'tocan') + ' esta semana', tone: 'warn' }
+           : { text: 'Todas al día', tone: 'ok' };
+    },
+    webs: function (list, state, today) {
+      // Las que se renuevan solas no caducan: su fecha es la próxima renovación.
+      const row = expiryRow(list.filter(function (w) { return !w.autoRenew; }), today, 30, ['caducada', 'caducadas'], '');
+      if (row.text) return row;
+      const year = list.reduce(function (t, w) { return t + (w.price || 0); }, 0);
+      return year ? { text: U.money(year) + ' al año', tone: '', money: true } : { text: 'Todo en vigor', tone: 'ok' };
+    }
+  };
+
+  function migrationRow(state, kindId, what, done) {
+    const m = migration(state, kindId);
+    if (!m.total || !m.done) return { text: 'Cambio de ' + what + ' sin empezar', tone: '' };
+    return m.done === m.total ? { text: 'Cambio de ' + what + ' terminado', tone: 'ok' }
+                              : { text: m.done + ' de ' + m.total + ' ' + done, tone: '' };
+  }
+
+  function inventory(state, today) {
+    const L = live(state);
+    const out = {};
+    U.KINDS.forEach(function (k) {
+      const list = L[k.id];
+      const row = list.length ? INVENTORY[k.id](list, state, today)
+                              : { text: state[k.id].length ? 'Todo archivado' : 'Nada apuntado', tone: '' };
+      out[k.id] = { count: list.length, text: row.text, tone: row.tone, money: !!row.money };
+    });
+    return out;
+  }
+
+  /** La fila «Correos» (salen de tus cuentas y suscripciones); null si no hay ninguno. */
+  function inventoryEmails(state) {
+    const mails = emails(state);
+    if (!mails.length) return null;
+    const no = mails.filter(function (m) { return m.self && m.self.twofa === 'no'; }).length;
+    const lost = mails.filter(function (m) { return !m.self; }).length;
+    return { count: mails.length,
+             text: no ? no + ' sin verificación' : lost ? lost + ' sin su cuenta apuntada' : 'Todos con verificación',
+             tone: no ? 'danger' : lost ? 'warn' : 'ok' };
+  }
+
   /**
    * Cuentas sin verificación en dos pasos; las importantes, primero. Las
    * borradas no cuentan; las que vas a borrar sí, porque aún existen.
@@ -815,6 +921,7 @@ VD.calc = (function () {
   }
 
   return {
+    dueThisMonth: dueThisMonth, inventory: inventory, inventoryEmails: inventoryEmails,
     cancelState: cancelState, cancels: cancels, storage: storage, clouds: clouds, CLOUD_FULL: CLOUD_FULL,
     signins: signins, signinUnknown: signinUnknown, dataMap: dataMap, tidyQueue: tidyQueue, TIDY_DAYS: TIDY_DAYS,
     trip: trip,

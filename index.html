@@ -2,7 +2,7 @@
 <!-- data-build tiene que coincidir con VERSION en js/utils.js y con CACHE en
      sw.js. Si el navegador sirve un index.html de una versión y unos .js de
      otra, la app lo detecta y avisa en vez de quedarse sin responder. -->
-<html lang="es" data-theme="dark" data-build="2.15.0">
+<html lang="es" data-theme="dark" data-build="2.16.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -84,11 +84,20 @@
           </div>
         </div>
 
-        <!-- El menú: un recuadro por sección, con lo más importante de cada una. -->
-        <nav class="tiles" id="homeTiles" aria-label="Secciones"></nav>
+        <!-- El menú: el inventario (una fila por sección: cuánto y cómo está) o
+             los recuadros; y el mosaico con los datos que eliges. Los pinta home.js. -->
+        <div class="home-top">
+          <nav class="inv" id="homeTiles" aria-label="Secciones"></nav>
+          <section class="mos" id="mosaic" aria-label="Tu mosaico" hidden></section>
+        </div>
 
         <!-- El orden y lo que se ve de estas tarjetas se elige en Ajustes →
              Resumen; ui.js las recoloca dentro de homeGrid. -->
+        <details class="more" id="homeMore">
+        <summary class="more__summary">
+          <span class="more__title">Más detalles</span>
+          <span class="more__count" id="homeMoreCount"></span>
+        </summary>
         <div class="home-grid" id="homeGrid">
           <!-- Solo si hay pruebas gratis en curso (o que acabaron hace menos
                de una semana y siguen activas: ya te cobran). -->
@@ -264,6 +273,7 @@
             </div>
           </article>
         </div>
+        </details>
         </div>
       </section>
 
@@ -520,9 +530,10 @@
           <label class="row">
             <span>Menú del Resumen</span>
             <select id="setTileSize">
-              <option value="grande">Grande: más claro</option>
-              <option value="normal">Normal</option>
-              <option value="pequeno">Pequeño: caben más</option>
+              <option value="inventario">Inventario: cuánto y cómo está</option>
+              <option value="grande">Recuadros grandes</option>
+              <option value="normal">Recuadros normales</option>
+              <option value="pequeno">Recuadros pequeños</option>
             </select>
           </label>
           <label class="row">
@@ -548,9 +559,16 @@
             <span>Franja «Hoy» arriba (lo más urgente)</span>
             <input type="checkbox" id="setTodayStrip">
           </label>
+          <label class="row layout__check">
+            <span>Mosaico (los datos que tú eliges)</span>
+            <input type="checkbox" id="setMosaic">
+          </label>
+          <div class="btn-row">
+            <button type="button" class="btn" data-mosaic="open">Elegir los datos del mosaico</button>
+          </div>
           <h3 class="settings__sub">Secciones del menú</h3>
           <ul class="layout" id="layoutSections"></ul>
-          <h3 class="settings__sub">Tarjetas</h3>
+          <h3 class="settings__sub">Tarjetas de «Más detalles»</h3>
           <ul class="layout" id="layoutCards"></ul>
         </details>
 
@@ -901,6 +919,34 @@
     </div>
   </dialog>
 
+  <!-- ══ MOSAICO DEL RESUMEN ══
+       Arriba lo que ya tienes puesto, para ordenar o quitar; debajo, lo
+       que se puede añadir. Se guarda al momento. home.js la pinta. -->
+  <dialog class="modal" id="mosaicModal" aria-labelledby="mosaicTitle">
+    <div class="modal__form">
+      <header class="modal__head">
+        <h2 class="modal__title" id="mosaicTitle">Tu mosaico</h2>
+        <button type="button" class="icon-btn" id="btnMosaicClose" aria-label="Cerrar">✕</button>
+      </header>
+      <div class="modal__body modal__body--single">
+        <div class="mos-pick__head">
+          <h3 class="settings__sub">En tu Resumen</h3>
+          <span class="mos-pick__count" id="mosaicCount" role="status"></span>
+        </div>
+        <ul class="layout" id="mosaicChosen"></ul>
+        <h3 class="settings__sub">Añadir</h3>
+        <input type="search" class="search" id="mosaicSearch" placeholder="Buscar un dato, correo, dispositivo…"
+               aria-label="Buscar qué añadir al mosaico" autocomplete="off">
+        <div id="mosaicOptions"></div>
+      </div>
+      <footer class="modal__foot">
+        <button type="button" class="btn btn--ghost" data-mosaic="reset">Volver al de serie</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn--primary" id="btnMosaicDone">Hecho</button>
+      </footer>
+    </div>
+  </dialog>
+
   <!-- ══ REVISIÓN TRIMESTRAL ══
        Uno a uno, lo que lleva más de 3 meses sin tocarse: ¿sigue igual,
        lo editas o lo archivas? Editar abre el formulario encima. -->
@@ -997,6 +1043,7 @@
   <script src="js/store.js"></script>
   <script src="js/calc.js"></script>
   <script src="js/sheet.js"></script>
+  <script src="js/home.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/app.js"></script>
 </body>

@@ -2,10 +2,11 @@
 
 Tus suscripciones, cuentas, apps, dispositivos, licencias, copias de seguridad y webs en un solo sitio, enlazados entre sí, con el gasto total, lo que vence en los próximos 30 días, qué cuentas no tienen verificación en dos pasos, qué copias tocan y cómo va el cambio de móvil. HTML, CSS y JavaScript vanilla: sin dependencias, sin build, offline, con los datos en `localStorage`.
 
-***Versión documentada: 2.15.0** (25-12-2026) · esquema de datos **1**.
+***Versión documentada: 2.16.0** (26-12-2026) · esquema de datos **1**.
 
 | Versión | Cambios |
 |---|---|
+| 2.16.0 | **Resumen nuevo**. Arriba, el **inventario**: una fila por sección (y otra de Correos) con cuánto tienes y cómo está, en verde, ámbar o rojo. Debajo, el **mosaico**: hasta 12 datos que eliges tú, entre 14 calculados (gasto, próximo cobro, nube, copias…) y cualquier cosa tuya (un dispositivo, un correo, una suscripción). Las tarjetas de siempre quedan plegadas en **Más detalles**. Los recuadros de antes siguen en *Ajustes → Apariencia → Menú del Resumen* |
 | 2.15.0 | **Aviso de espacio** al 70 % y al 90 % del almacén que comparten todas las apps, y botón *Espacio de todas tus apps* (Ajustes → Esta instalación) con lo que ocupa cada una en `localStorage` y en IndexedDB. Sale de `js/almacen.js`, común a todas (guía `Plantillas\Indicador-almacenamiento.md`) |
 | 2.14.1 | Arreglos de la revisión: el **Resumen se salía por la derecha** en el móvil con nombres largos (pruebas gratis, ¿las usas?, espacio en la nube). Unos **datos dañados que no caben en las copias de rescate** ya no se pisan: se quedan donde están y no se guarda nada hasta descargarlos y borrarlos en Ajustes. Con contraseña, los datos de una versión más nueva tampoco se pisan. Importar **más de 1.000 por sección** avisa de lo que se queda fuera. La plantilla de Excel trae ejemplo de Documentos |
 | 2.14.0 | **Tarjeta para compartir**: una imagen limpia de cualquier elemento (logo, nombre y los datos que elijas) para mandarla a alguien. Lo privado (usuario, nº de serie, importes, dónde está, notas…) empieza siempre sin marcar. Desde la ficha (*Tarjeta*) o el menú de la fila; en el móvil se comparte, en el ordenador se descarga, y también se puede copiar como texto. **Filas más limpias**: el nombre entero en su línea con el importe a la derecha, los datos debajo y el estado y las etiquetas al final (en el móvil los nombres salían cortados) |
@@ -48,15 +49,18 @@ js/card.js             La tarjeta en imagen: qué datos ofrece y cómo se dibuja
 js/store.js            localStorage: carga, saneado, migraciones y escritura
 js/calc.js             Gasto, próximos cobros, caducidades, seguridad, copias y cambios de equipo
 js/sheet.js            Formato Excel: columnas, plantilla y lectura de lo pegado o importado
-js/ui.js               Todo lo que toca el DOM
+js/home.js             Inventario y mosaico del Resumen, y la ventana para elegir datos
+js/ui.js               El resto del DOM
 js/app.js              Eventos, exportación/importación y arranque
 ```
 
-Orden de carga = orden de dependencia: `utils → logos → icons → card → store → calc → sheet → ui → app`.
+Orden de carga = orden de dependencia: `utils → logos → icons → card → store → calc → sheet → home → ui → app`.
 
 ## Pantallas
 
 **Resumen (el menú).** Arriba, el **buscador global**: busca en todas las secciones a la vez (archivados incluidos, marcados como tal) y, mientras tiene texto, sustituye al resto del Resumen por los resultados. `#trabajo` filtra por etiqueta y se combina con texto (`#trabajo google`); Esc lo vacía. Debajo, un recuadro por sección con su dato principal (gasto al mes, cuentas sin verificación, apps migradas…); tocarlo abre la sección. No hay barra de navegación: cada sección vuelve con ‹ (o con el botón atrás del móvil) y el logo de la cabecera también lleva aquí. Si hay apps apuntadas, debajo sale **Cambio de móvil**: cuántas están migradas, una barra de progreso y la lista de las que faltan (primero las instaladas a medias). Cuando están todas, aparece *Empezar otro cambio de móvil*, que las devuelve a «Pendiente». Después, el gasto al mes y al año de las suscripciones activas (más el coste anual de los dominios, prorrateado), desglosado por categoría. Debajo, lo que pasa en los próximos 30 días: cobros, pruebas gratis que acaban, renovaciones, dominios y licencias que caducan y garantías que se acaban. Después, cuántas cuentas no tienen verificación en dos pasos (empezando por las importantes) y, solo si hay algo que hacer, las copias de seguridad que tocan y las cuentas para borrar.
+
+**Inventario, mosaico y Más detalles (2.16.0).** El **inventario** dice de cada sección lo que hay que atender (rojo o ámbar) o, si no hay nada, lo que mejor la describe («56,87 € al mes», «2 en uso, 1 guardado»); usa el orden y las secciones ocultas de *Ajustes → Resumen*. **Correos** no es una sección: sale de los emails de tus cuentas y suscripciones, y lleva a su tarjeta. El **mosaico** se elige con *Elegir datos* y se guarda al momento; tocar una ficha abre lo que enseña. Si borras o archivas algo que estaba puesto, su ficha desaparece sola. **Más detalles** guarda las tarjetas y recuerda si lo dejaste abierto; un dato que lleva a una tarjeta lo abre.
 
 **Tarjetas nuevas del Resumen (2.6.0).** **🎁 Pruebas gratis**: cada prueba en curso con los días que quedan y lo que costará, y un botón 📅 para el calendario; también las que acabaron hace menos de una semana y siguen activas («ya cobra · ¿te diste de baja?»). **Revisión trimestral**: cuántas cosas llevan más de 3 meses sin tocarse y *Empezar la revisión*, que las enseña una a una con *Sigue igual*, *Editar*, *Archivar* y *Saltar*; ✕ la deja en pausa. **Tus correos**: cada email con cuántas cosas dependen de él, cuántas importantes y si el propio correo tiene verificación en dos pasos; tocarlo busca ese email en todo. **Dispositivos parados**: lo guardado o sin usar en 6 meses, con dónde está y su valor sumado. Todas salen solo cuando tienen algo, y se ordenan u ocultan en *Ajustes → Resumen*. La cifra del **Gasto** es más pequeña y no cuenta las pruebas en curso (las enseña aparte).
 
@@ -109,7 +113,7 @@ Orden de carga = orden de dependencia: `utils → logos → icons → card → s
 
 **Tarjetas plegables.** Cada tarjeta del Resumen tiene un botón ▾ pequeño junto al título. Plegada se queda en una fila con lo esencial («22,98 € al mes», «Disney+: acaba mañana · +2», «4 avisos · Disney+ mañana»). Se recuerda cuáles plegaste.
 
-**Tamaño del menú** (Ajustes → Apariencia → Menú del Resumen). *Grande*: una columna, iconos y letra mayores. *Normal*: dos columnas en el móvil. *Pequeño*: cuatro por fila, solo icono y nombre.
+**Menú del Resumen** (Ajustes → Apariencia). *Inventario* (de serie) o recuadros en tres tamaños. *Grande*: una columna, iconos y letra mayores. *Normal*: dos columnas en el móvil. *Pequeño*: cuatro por fila, solo icono y nombre.
 
 **Deslizar** (en el móvil). En cualquier lista, deslizar una fila a la izquierda la archiva (o desarchiva), con *Deshacer*; a la derecha hace su acción rápida: pausar o reactivar en Suscripciones, ✓ migrada en Apps y Programas, *Hecha hoy* en Copias, *Usado hoy* en Dispositivos. Detrás de la fila se ve qué va a pasar.
 
@@ -177,9 +181,9 @@ Cada lista se agrupa por categoría en el orden del catálogo, y a partir de 6 e
 
 | Dónde | Qué |
 |---|---|
-| `js/utils.js` | `VERSION = '2.15.0'` y `BUILD_DATE` — la fuente de verdad |
-| `sw.js` | `CACHE = 'vida-digital-v2.15.0'` |
-| `index.html` | `<html data-build="2.15.0">` |
+| `js/utils.js` | `VERSION = '2.16.0'` y `BUILD_DATE` — la fuente de verdad |
+| `sw.js` | `CACHE = 'vida-digital-v2.16.0'` |
+| `index.html` | `<html data-build="2.16.0">` |
 
 Si no coinciden, la app avisa al arrancar de que el navegador ha mezclado versiones.
 
@@ -300,6 +304,7 @@ Todo lo que se carga o se importa pasa por `cleanState()` en `store.js`, que rec
 - **Tema automático** (`theme: 'auto'`): `ui.resolveTheme` mira `prefers-color-scheme` al pintar, y app.js escucha su cambio para repintar.
 - **Tocar abre la ficha, no el formulario.** Leer es lo más habitual y el formulario corta las notas y obliga a ir campo a campo; editar queda a un toque (*Editar*). La ficha sale de los mismos campos que el formulario (`U.KINDS`), así que un campo nuevo aparece solo. Desde la revisión trimestral, *Editar* sigue abriendo el formulario directamente.
 - **Copiar necesita un toque de verdad.** El portapapeles solo deja escribir dentro del gesto del usuario; si la API falla (http, navegador viejo) se prueba con `execCommand('copy')` y, si tampoco, avisa de que se mantenga pulsado el texto.
+- **El mosaico guarda claves, no datos** (`settings.mosaic`: `stat:month`, `item:devices:abc`, `mail:yo@correo.es`; `null` = el de serie). Lo que ya no existe no se pinta, pero su clave no se quita hasta que cambias el mosaico: así *Deshacer* un borrado devuelve también la ficha. Un dato calculado nuevo se añade en `U.MOSAIC_STATS` y en `statTile` (home.js); una sección nueva necesita su línea en `INVENTORY` (calc.js).
 - **Tarjetas plegadas** (`settings.foldedCards`): la línea corta de cada una sale de `renderHome` (`cardPeek`), con los mismos datos que la tarjeta abierta. Plegar no es ocultar: lo oculto en *Ajustes → Resumen* no sale; lo plegado sale en una fila.
 - **Ajustes plegados sin repintar el HTML.** Los apartados son `<details data-fold>` fijos en `index.html`; `ui.buildFolds()` les pone la cabecera una vez desde `U.SETTINGS_FOLDS` y `renderFolds()` solo cambia textos, la clase `is-pinned` y el orden (mueve los nodos solo si el orden cambia, para no quitar el foco). Por eso lo abierto sigue abierto sin tener que apuntarlo. Un fijado sigue siendo un `<details>` abierto al que se le cancela el clic de la cabecera (la receta usa una `<section>`): así no hay que mover el contenido de sitio. La 📌 está dentro del `<summary>` y su clic hace `preventDefault()` para no plegar a la vez.
 - **Nombres antiguos de las opciones** (`alt` en los catálogos de `utils.js`, p. ej. «Sin 2FA» → «Sin verificación»). Los datos guardan el id, así que cambiar el nombre visible no toca nada; `alt` es solo para que un CSV exportado antes siga importándose bien.

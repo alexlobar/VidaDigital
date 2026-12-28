@@ -15,8 +15,8 @@ VD.utils = (function () {
      Aparece en otros dos sitios: CACHE en sw.js (un service worker no
      puede leer este archivo) y data-build en index.html. Si se
      desincronizan, la app lo avisa al arrancar. ──────────────── */
-  const VERSION = '2.15.0';
-  const BUILD_DATE = '2026-12-25';
+  const VERSION = '2.16.0';
+  const BUILD_DATE = '2026-12-26';
   /* Igual que PREFIX en sw.js. Único en alexlobar.github.io: no puede ser
      el comienzo del prefijo de otra app (ver Service-worker-cache.md). */
   const CACHE_PREFIX = 'vida-digital-v';
@@ -63,6 +63,29 @@ VD.utils = (function () {
     { id: 'cleanup',   name: 'Cuentas para borrar' },
     { id: 'tidy',      name: 'Limpieza de cuentas' }
   ];
+
+  /* ── Mosaico del Resumen ──────────────────────────────────
+     Los datos calculados que se pueden poner (home.js los calcula).
+     settings.mosaic guarda claves: 'stat:month', 'item:devices:abc'
+     o 'mail:yo@correo.es', en el orden elegido. ─────────────── */
+  const MOSAIC_STATS = [
+    { id: 'month',    name: 'Gasto al mes' },
+    { id: 'due',      name: 'Queda por pagar' },
+    { id: 'next',     name: 'Próximo cobro' },
+    { id: 'event',    name: 'Próximo aviso' },
+    { id: 'trial',    name: 'Prueba gratis' },
+    { id: 'cloud',    name: 'Nube más llena' },
+    { id: 'health',   name: 'Salud digital' },
+    { id: 'security', name: 'Seguridad' },
+    { id: 'copies',   name: 'Copias' },
+    { id: 'accounts', name: 'Cuentas' },
+    { id: 'devices',  name: 'Dispositivos' },
+    { id: 'value',    name: 'Tus equipos valen' },
+    { id: 'doc',      name: 'Documento que caduca' },
+    { id: 'backup',   name: 'Copia de la app' }
+  ];
+  const MOSAIC_DEFAULT = ['stat:month', 'stat:next', 'stat:copies', 'stat:health'];
+  const MOSAIC_MAX = 12;
 
   /* ── Apartados de Ajustes ─────────────────────────────────
      Cada uno es un <details data-fold="id"> en index.html; ui.js le pone
@@ -906,7 +929,8 @@ VD.utils = (function () {
 
   return {
     version: VERSION, buildDate: buildDate, CACHE_PREFIX: CACHE_PREFIX,
-    ACCENTS: ACCENTS, HOME_CARDS: HOME_CARDS, SETTINGS_FOLDS: SETTINGS_FOLDS,
+    ACCENTS: ACCENTS, HOME_CARDS: HOME_CARDS, MOSAIC_STATS: MOSAIC_STATS, MOSAIC_DEFAULT: MOSAIC_DEFAULT, MOSAIC_MAX: MOSAIC_MAX,
+    SETTINGS_FOLDS: SETTINGS_FOLDS,
     KINDS: KINDS, kindById: kindById,
     PERIODS: PERIODS, periodById: periodById,
     TWOFA: TWOFA, DEVICE_STATUS: DEVICE_STATUS, ACCOUNT_STATUS: ACCOUNT_STATUS, LOGIN_METHODS: LOGIN_METHODS, MIGRATION: MIGRATION,

@@ -203,6 +203,18 @@ VD.store = (function () {
     return { order: order, hidden: hidden };
   }
 
+  /** El mosaico: claves conocidas, sin repetir. null = aún no has elegido (sale el de serie). */
+  function cleanMosaic(raw) {
+    if (!Array.isArray(raw)) return null;
+    return raw.filter(function (k, i, all) {
+      if (typeof k !== 'string' || k.length > 260 || all.indexOf(k) !== i) return false;
+      const p = k.split(':');
+      return p[0] === 'stat' ? !!U.byId(U.MOSAIC_STATS, p[1])
+           : p[0] === 'item' ? !!U.kindById(p[1]) && !!p[2]
+           : p[0] === 'mail' && !!p[1];
+    }).slice(0, U.MOSAIC_MAX);
+  }
+
   function cleanState(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const s = src.settings && typeof src.settings === 'object' ? src.settings : {};
@@ -245,6 +257,10 @@ VD.store = (function () {
         lastExport: U.isValidKey(s.lastExport) ? s.lastExport : null,
         homeCards: cleanLayout(s.homeCards, U.HOME_CARDS),
         homeSections: cleanLayout(s.homeSections, U.KINDS),
+        homeMenu: s.homeMenu === 'recuadros' ? 'recuadros' : 'inventario',   // el menú del Resumen
+        mosaicOn: s.mosaicOn !== false,
+        mosaic: cleanMosaic(s.mosaic),
+        moreOpen: s.moreOpen === true,                         // «Más detalles» desplegado
         // Apartados de Ajustes fijados con 📌, en el orden en que se fijaron.
         pinnedFolds: (Array.isArray(s.pinnedFolds) ? s.pinnedFolds : []).filter(function (id, i, all) {
           return typeof id === 'string' && !!U.byId(U.SETTINGS_FOLDS, id) && all.indexOf(id) === i;

@@ -449,6 +449,68 @@ VD.calc = (function () {
     return out;
   }
 
+  /**
+   * Vida de un dispositivo: { age, life, left, pct, tone, own } en años, o
+   * null sin fecha de compra (o si ya no lo tienes). La duración es la
+   * tuya o la habitual de su tipo (U.DEVICE_LIFE).
+   */
+  function deviceLife(d, today) {
+    if (d.status === 'vendido' || d.status === 'roto' || !d.purchaseDate || d.purchaseDate > today) return null;
+    const life = d.lifeYears || U.DEVICE_LIFE[d.category] || 5;
+    const age = U.daysBetween(d.purchaseDate, today) / 365.25;
+    const pct = Math.round(age / life * 100);
+    return { age: age, life: life, left: life - age, pct: pct, own: !!d.lifeYears,
+             tone: age >= life ? 'danger' : pct >= 80 ? 'warn' : 'ok' };
+  }
+
+  /** Los dispositivos con vida calculada, del más gastado al menos. */
+  function lives(state, today) {
+    return live(state).devices.map(function (d) { return { item: d, life: deviceLife(d, today) }; })
+      .filter(function (x) { return x.life; })
+      .sort(function (a, b) { return b.life.pct - a.life.pct; });
+  }
+
+  /* Lo que ya no se usa no merece preguntas. */
+  const WORTH = {
+    subs: function (x) { return x.active; },
+    accounts: function (x) { return x.status === 'uso'; },
+    apps: function (x) { return x.migration !== 'no'; },
+    programs: function (x) { return x.migration !== 'no'; },
+    devices: function (x) { return x.status !== 'vendido' && x.status !== 'roto'; }
+  };
+
+  /**
+   * Los datos clave sin apuntar: { pending: [{ kind, item, field, key }], total }.
+   * `scope` = { kind, id } para preguntar solo por una sección o un elemento.
+   * Lo marcado como «No hace falta» no cuenta. Las cuentas importantes, antes.
+   */
+  function missing(state, scope) {
+    const s = scope || {};
+    const skip = Object.create(null);
+    state.settings.completeSkip.forEach(function (k) { skip[k] = true; });
+    const all = live(state);
+    const out = { pending: [], total: 0 };
+    U.KINDS.forEach(function (kind) {
+      if (s.kind && s.kind !== kind.id) return;
+      const keys = U.KEY_FIELDS[kind.id] || [];
+      const list = all[kind.id].filter(function (it) {
+        return (!s.id || s.id === it.id) && (!WORTH[kind.id] || WORTH[kind.id](it));
+      }).sort(function (a, b) {
+        return ((b.important ? 1 : 0) - (a.important ? 1 : 0)) || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+      });
+      list.forEach(function (it) {
+        keys.forEach(function (k) {
+          const key = kind.id + ':' + it.id + ':' + k;
+          if (skip[key]) return;
+          out.total++;
+          if (!U.isBlank(k, it[k])) return;
+          out.pending.push({ kind: kind.id, item: it, key: key, field: kind.fields.filter(function (f) { return f.key === k; })[0] });
+        });
+      });
+    });
+    return out;
+  }
+
   /** Lo que toca cargar (más urgente primero) y lo que lleva tiempo sin usarse. */
   function deviceCare(state, today) {
     state = live(state);
@@ -928,7 +990,7 @@ VD.calc = (function () {
     myAmount: myAmount, monthly: monthly, nextCharge: nextCharge, nextExpiry: nextExpiry,
     totals: totals, upcoming: upcoming, security: security, cleanup: cleanup, migration: migration,
     copyStatus: copyStatus, copies: copies, live: live,
-    deviceStatus: deviceStatus, deviceCare: deviceCare, deviceTrack: deviceTrack, IDLE_DAYS: IDLE_DAYS,
+    deviceStatus: deviceStatus, deviceCare: deviceCare, deviceTrack: deviceTrack, deviceLife: deviceLife, lives: lives, missing: missing, IDLE_DAYS: IDLE_DAYS,
     inTrial: inTrial, trialDays: trialDays, trials: trials,
     stored: stored, emails: emails, emailIn: emailIn,
     reviewQueue: reviewQueue, lastTouch: lastTouch, REVIEW_DAYS: REVIEW_DAYS,

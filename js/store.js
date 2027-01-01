@@ -261,6 +261,11 @@ VD.store = (function () {
         mosaicOn: s.mosaicOn !== false,
         mosaic: cleanMosaic(s.mosaic),
         moreOpen: s.moreOpen === true,                         // «Más detalles» desplegado
+        showMode: s.showMode === true,                         // modo enseñar: solo mirar (js/show.js)
+        // Completar: lo marcado como «No hace falta», "tipo:id:campo".
+        completeSkip: (Array.isArray(s.completeSkip) ? s.completeSkip : []).filter(function (k, i, all) {
+          return typeof k === 'string' && k.length <= 120 && k.split(':').length === 3 && all.indexOf(k) === i;
+        }).slice(-3000),
         // Apartados de Ajustes fijados con 📌, en el orden en que se fijaron.
         pinnedFolds: (Array.isArray(s.pinnedFolds) ? s.pinnedFolds : []).filter(function (id, i, all) {
           return typeof id === 'string' && !!U.byId(U.SETTINGS_FOLDS, id) && all.indexOf(id) === i;
@@ -893,6 +898,36 @@ VD.store = (function () {
     return item;
   }
 
+  /**
+   * Cambia varios elementos de una sección en un solo guardado. `patchOf`
+   * recibe cada elemento y devuelve qué cambia en él. Devuelve, por cada
+   * uno que ha cambiado de verdad, { id, patch } con lo que había: con eso
+   * mismo se deshace, sin pisar lo que se haya tocado después.
+   */
+  function updateMany(kindId, ids, patchOf) {
+    const kind = U.kindById(kindId);
+    const list = state[kindId];
+    const today = U.todayKey();
+    const changed = [];
+    list.forEach(function (it, i) {
+      if (ids.indexOf(it.id) < 0) return;
+      const patch = patchOf(it) || {};
+      const next = cleanItem(kind, Object.assign({}, it, patch, { id: it.id, updatedAt: today }));
+      if (!next) return;
+      const back = {};
+      Object.keys(patch).forEach(function (k) {
+        if (JSON.stringify(next[k]) !== JSON.stringify(it[k])) back[k] = it[k];
+      });
+      if (!Object.keys(back).length) return;
+      list[i] = next;
+      changed.push({ id: it.id, patch: back });
+    });
+    if (!changed.length) return changed;
+    if (changed.length > 1) countChange(changed.length - 1);   // commit cuenta el otro
+    commit('items', { kind: kindId });
+    return changed;
+  }
+
   /** Quita un elemento y devuelve lo necesario para deshacerlo. */
   function removeItem(kindId, id) {
     const list = state[kindId];
@@ -1024,6 +1059,20 @@ VD.store = (function () {
     commit('settings');
   }
 
+  /** Modo enseñar. Es lo único que se guarda mientras está encendido. */
+  function setShowMode(on) {
+    state.settings.showMode = !!on;
+    commit('replace');
+  }
+
+  /** Con el modo enseñar encendido, una función que escribe no hace nada. */
+  function guarded(fn, none) {
+    return function () {
+      if (state && state.settings.showMode) return none === undefined ? null : none;
+      return fn.apply(null, arguments);
+    };
+  }
+
   function markExported() {
     state.settings.lastExport = U.todayKey();
     state.settings.unsaved = 0;
@@ -1083,6 +1132,7 @@ VD.store = (function () {
     state = cleanState(raw);
     migrate(incoming);
     state.settings.lastExport = lastExport;
+    state.settings.showMode = false;      // es de este aparato, no de la copia
     // Lo de este navegador ha cambiado entero: cuenta como cambio sin copia.
     state.settings.unsaved = Math.min(99999, unsaved + 1);
     save(true);
@@ -1111,13 +1161,15 @@ VD.store = (function () {
     isEncrypted: isEncrypted, isLocked: isLocked, cryptoAvailable: cryptoAvailable, isEnvelope: isEnvelope,
     unlock: unlock, checkPassword: checkPassword, setPassword: setPassword, removePassword: removePassword,
     forgetAndReset: forgetAndReset, exportNow: exportNow, openBackup: openWithPassword,
-    moveLayout: moveLayout, toggleLayout: toggleLayout,
+    moveLayout: guarded(moveLayout), toggleLayout: guarded(toggleLayout),
     getState: getState, getSettings: getSettings, getLastError: getLastError,
     getItems: getItems, getItem: getItem, getLinked: getLinked, resolveLink: resolveLink,
-    saveItem: saveItem, removeItem: removeItem, restoreItem: restoreItem,
-    resetMigration: resetMigration, setArchived: setArchived, importItems: importItems,
-    setSetting: setSetting, markExported: markExported, markReviewed: markReviewed, setUsage: setUsage,
-    replaceState: replaceState, reset: reset,
+    saveItem: guarded(saveItem), removeItem: guarded(removeItem), restoreItem: guarded(restoreItem),
+    updateMany: guarded(updateMany, []), setShowMode: setShowMode,
+    resetMigration: guarded(resetMigration), setArchived: guarded(setArchived),
+    importItems: guarded(importItems, { added: 0, updated: 0, full: 0 }),
+    setSetting: guarded(setSetting), markExported: guarded(markExported), markReviewed: guarded(markReviewed),
+    setUsage: guarded(setUsage), replaceState: guarded(replaceState), reset: guarded(reset),
     storageUse: storageUse,
     KEY: KEY, BACKUP_KEY: BACKUP_KEY, BACKUP_DAYS: BACKUP_DAYS
   };

@@ -15,9 +15,9 @@ VD.ui = (function () {
   const el = U.createEl;
 
   const VIEWS = ['home', 'subs', 'accounts', 'apps', 'programs', 'devices', 'licenses', 'docs', 'copies', 'webs', 'settings',
-                 'emergency', 'lost', 'legacy', 'emailmove', 'discover', 'trip', 'datamap', 'tidy'];
+                 'emergency', 'lost', 'legacy', 'emailmove', 'discover', 'trip', 'datamap', 'tidy', 'complete'];
   const PAGE_VIEWS = ['settings', 'emergency', 'lost', 'legacy', 'emailmove', 'discover',
-                      'trip', 'datamap', 'tidy'];   // sin botón + flotante
+                      'trip', 'datamap', 'tidy', 'complete'];   // sin botón + flotante
 
   /** Icono de línea propio (icons.js); si no existe, nada. */
   function icon(name, cls) {
@@ -92,6 +92,7 @@ VD.ui = (function () {
       'cancelsCard', 'cancelsLine', 'cancelsList', 'cloudCard', 'cloudLine', 'cloudList',
       'signinCard', 'signinLine', 'signinList', 'datamapCard', 'datamapLine', 'datamapList',
       'tidyCard', 'tidyLine', 'btnTidy', 'tripBody', 'datamapBody', 'tidyBody',
+      'completeCard', 'completeLine', 'btnShowMode',
       'setContrast', 'setFillBar', 'btnUnsaved', 'detailActions', 'rowMenu', 'ownerList',
       'btnDetailCard', 'cardModal', 'cardCanvas', 'cardFields', 'cardStatus', 'btnCardClose', 'btnCardCopy', 'btnCardShare'
     ];
@@ -175,7 +176,10 @@ VD.ui = (function () {
     }
 
     VD.home.init({ describe: describe, relative: relative, weekDate: weekDate, trialLeft: trialLeft,
-                   icon: icon, logoEl: logoEl, meter: meter });
+                   icon: icon, logoEl: logoEl, meter: meter, lifeNote: lifeNote });
+    VD.select.init();
+    VD.complete.init({ logoEl: logoEl });
+    VD.show.init({ toast: toast, pages: PAGE_VIEWS });
     initSwipe();
     initLongPress();
     buildFolds();
@@ -337,7 +341,7 @@ VD.ui = (function () {
     document.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'mouse' || !e.isPrimary) return;
       const row = e.target.closest('.item-row[data-swipe-id]');
-      if (!row || !row.parentNode) return;
+      if (!row || !row.parentNode || VD.select.active() || VD.show.on()) return;
       swipe = { row: row, li: row.parentNode, x: e.clientX, y: e.clientY, pid: e.pointerId, dx: 0, axis: null };
     });
 
@@ -448,7 +452,7 @@ VD.ui = (function () {
 
   function openRowMenu(kindId, id, x, y) {
     const it = S.getItem(kindId, id);
-    if (!it) return;
+    if (!it || VD.select.active() || VD.show.on()) return;
     const m = els.rowMenu;
     const user = it.user || it.account || '';
     const web = U.safeUrl(it.url);
@@ -462,6 +466,7 @@ VD.ui = (function () {
     m.appendChild(act('edit', 'edit', 'Editar'));
     m.appendChild(act('duplicate', 'duplicate', 'Duplicar'));
     m.appendChild(act('archive', 'archive', it.archived ? 'Desarchivar' : 'Archivar'));
+    if (currentView === kindId) m.appendChild(act('select', 'check', 'Elegir varios'));
     m.appendChild(act('card', 'photo', 'Tarjeta para compartir'));
     if (user) m.appendChild(act('copy', 'copy', 'Copiar usuario'));
     if (web) {
@@ -505,7 +510,8 @@ VD.ui = (function () {
   /* ── Vistas ───────────────────────────────────────────────── */
 
   function showView(name) {
-    if (VIEWS.indexOf(name) < 0) name = 'home';
+    if (VIEWS.indexOf(name) < 0 || (VD.show.on() && PAGE_VIEWS.indexOf(name) >= 0)) name = 'home';
+    if (VD.select.active() !== name) VD.select.stop();
     VIEWS.forEach(function (v) { els['view-' + v].hidden = v !== name; });
     currentView = name;
     renderDock();   // el acceso de la vista actual, marcado
@@ -1357,6 +1363,14 @@ VD.ui = (function () {
       cardPeek.tidy = many(tq.length, 'por repasar', 'por repasar');
     }
 
+    // Datos por apuntar: la entrada a «Completar de uno en uno».
+    const gaps = C.missing(state).pending.length;
+    els.completeCard.hidden = !gaps;
+    if (gaps) {
+      els.completeLine.textContent = many(gaps, 'dato clave', 'datos clave') + ' sin apuntar. Te los pregunta de uno en uno y se contesta con un toque.';
+      cardPeek.complete = many(gaps, 'dato', 'datos');
+    }
+
     // Orden y visibilidad elegidos en Ajustes → Resumen. Lo oculto a mano
     // se oculta aunque tenga algo que enseñar; lo visible solo sale si
     // tiene contenido (las tarjetas que dependen de los datos ya se han
@@ -1526,8 +1540,43 @@ VD.ui = (function () {
 
   /* ── Listas ───────────────────────────────────────────────── */
 
-  /** Lo que enseña la tarjeta de cada elemento, según su tipo. */
+  /** "8 meses" o "3,5 años": la edad de un dispositivo. */
+  function ageText(years) {
+    if (years < 1) {
+      const m = Math.max(0, Math.floor(years * 12));
+      return m + (m === 1 ? ' mes' : ' meses');
+    }
+    const y = Math.floor(years * 10) / 10;
+    return U.formatNum(y) + (y === 1 ? ' año' : ' años');
+  }
+
+  /** "Le quedan unos 2 años" / "Ha durado más de lo previsto". */
+  function lifeNote(l) {
+    if (l.left <= 0) return 'Ha durado más de lo previsto';
+    const m = Math.round(l.left * 12);
+    const left = m < 1 ? 'Le queda menos de un mes' : m === 1 ? 'Le queda un mes'
+               : m < 18 ? 'Le quedan unos ' + m + ' meses' : 'Le quedan unos ' + Math.round(l.left) + ' años';
+    return left + (l.tone === 'warn' ? ': ve pensando en cambiarlo' : '');
+  }
+
+  /** La barra de vida: "3,5 de 5 años" y lo gastado. */
+  function lifeEl(l) {
+    return el('span', { class: 'life', title: lifeNote(l) }, [
+      el('span', { class: 'meter meter--' + (l.tone === 'ok' ? 'ok' : l.tone), 'aria-hidden': 'true' }, [
+        el('span', { class: 'meter__fill', '--w': Math.min(100, l.pct) + '%' })
+      ]),
+      el('span', { class: 'life__text', text: (l.age < 1 ? ageText(l.age) : U.formatNum(Math.floor(l.age * 10) / 10)) + ' de ' +
+        U.formatNum(l.life) + (l.life === 1 ? ' año' : ' años') })
+    ]);
+  }
+
+  /** Lo que enseña la tarjeta de cada elemento, según su tipo. En modo enseñar, sin nada privado. */
   function describe(kindId, it, today) {
+    const d = describeAll(kindId, it, today);
+    return VD.show.on() ? VD.show.clean(kindId, it, d, today) : d;
+  }
+
+  function describeAll(kindId, it, today) {
     const d = { meta: [], value: '', badge: null, dim: false, star: false, trial: false, chips: [] };
 
     // De quién es (vacío = tuyo): una etiqueta con su nombre.
@@ -1629,7 +1678,9 @@ VD.ui = (function () {
       if (it.accessories) d.meta.push('Con ' + lowerFirst(it.accessories));
       if (it.value && it.status !== 'vendido') d.value = '≈ ' + U.money(it.value);
       if (it.warrantyUntil && it.warrantyUntil >= today) d.meta.push('Garantía hasta ' + U.formatDate(it.warrantyUntil));
-      if (it.purchaseDate) d.meta.push('Comprado ' + U.formatDate(it.purchaseDate));
+      // Con fecha de compra, la barra de vida dice más que la fecha (que está en la ficha).
+      d.life = C.deviceLife(it, today);
+      if (it.purchaseDate && !d.life) d.meta.push('Comprado ' + U.formatDate(it.purchaseDate));
       d.dim = it.status === 'vendido';
       // La carga manda sobre el estado: "toca cargar" es lo que hay que hacer.
       if (st.charge === 'never' || st.charge === 'late') d.badge = { text: 'Toca cargar', tone: 'danger' };
@@ -1707,7 +1758,8 @@ VD.ui = (function () {
 
   /** Lo apuntado de lo que conviene tener (U.KEY_FIELDS): { done, total, pct }. */
   function fillOf(kindId, it) {
-    const keys = U.KEY_FIELDS[kindId] || [];
+    const skip = S.getSettings().completeSkip;      // «No hace falta»: ni cuenta ni falta
+    const keys = (U.KEY_FIELDS[kindId] || []).filter(function (k) { return skip.indexOf(kindId + ':' + it.id + ':' + k) < 0; });
     if (!keys.length) return null;
     const done = keys.filter(function (k) { return !U.isBlank(k, it[k]); }).length;
     return { done: done, total: keys.length, pct: Math.round(done / keys.length * 100) };
@@ -1747,7 +1799,8 @@ VD.ui = (function () {
 
     // Barra de «completo»: una línea fina que se llena con lo apuntado
     // (usuario, recuperación, verificación…). Llena del todo, en verde.
-    const f = S.getSettings().fillBar && !it.archived ? fillOf(kind.id, it) : null;
+    // Con barra de vida no sale: dos barras juntas se confunden.
+    const f = S.getSettings().fillBar && !it.archived && !d.life && !VD.show.on() ? fillOf(kind.id, it) : null;
     const fill = f ? el('span', {
       class: 'fill' + (f.done === f.total ? ' fill--full' : ''), '--w': f.pct + '%',
       title: f.done + ' de ' + f.total + ' datos clave apuntados'
@@ -1777,6 +1830,7 @@ VD.ui = (function () {
         // Icono y dato van juntos: que no quede un 👤 solo al final de la línea.
         d.meta.length ? el('span', { class: 'item__meta', text: d.meta.join(' · ').replace(/(👤|📍|🛟|☁️|🔗|🔑|🎁) /gu, '$1\u00a0') }) : null,
         d.meter !== undefined ? meter(d.meter) : null,
+        d.life ? lifeEl(d.life) : null,
         states.length ? el('span', { class: 'item__chips' }, states) : null,
         tags
       ]),
@@ -1849,6 +1903,8 @@ VD.ui = (function () {
   }
 
   function matches(kind, it, query) {
+    // Modo enseñar: solo por el nombre. Buscar «gmail» no puede decir qué cuentas lo usan.
+    if (VD.show.on()) return U.plain(it.name).indexOf(query) >= 0;
     return kind.fields.some(function (f) {
       if (f.type === 'select') return U.plain(U.optionName(f.options, it[f.key])).indexOf(query) >= 0;
       if (f.type === 'tags') return (it.tags || []).some(function (t) { return U.plain(t).indexOf(query) >= 0; });
@@ -1867,6 +1923,7 @@ VD.ui = (function () {
     const n = all.length;
     if (!n) return 'Nada apuntado todavía';
     const head = n + ' ' + (n === 1 ? kind.one : kind.name.toLowerCase());
+    if (VD.show.on()) return head;
 
     if (kind.id === 'subs') {
       const today = U.todayKey();
@@ -2061,13 +2118,17 @@ VD.ui = (function () {
     // Agrupar por: categoría (lo de siempre), correo, estado, método de pago o sin grupos.
     const modes = groupModes(kindId);
     const chosen = S.getSettings().groupBy[kindId];
-    const mode = modes.indexOf(chosen) >= 0 ? chosen : 'cat';
-    if (live.length > 1) {
+    const show = VD.show.on();
+    const mode = modes.indexOf(chosen) >= 0 && !show ? chosen : 'cat';
+    const missing = show ? 0 : C.missing(S.getState(), { kind: kindId }).pending.length;
+    if (!show && (live.length > 1 || missing)) {
       const select = el('select', { 'data-group-by': kindId, 'aria-label': 'Agrupar la lista por' },
         modes.map(function (m) { return el('option', { value: m, text: groupLabel(kind, m) }); }));
       select.value = mode;
       list.appendChild(el('div', { class: 'listbar' }, [
-        el('label', { class: 'listbar__group' }, [el('span', { text: 'Agrupar por' }), select])
+        missing ? el('button', { type: 'button', class: 'btn btn--small', 'data-complete-go': kindId, text: 'Completar (' + missing + ')' }) : null,
+        live.length > 1 ? el('button', { type: 'button', class: 'btn btn--small', 'data-select': 'start', 'data-kind': kindId, text: 'Elegir varios' }) : null,
+        live.length > 1 ? el('label', { class: 'listbar__group' }, [el('span', { text: 'Agrupar por' }), select]) : null
       ]));
     }
 
@@ -2085,7 +2146,7 @@ VD.ui = (function () {
     }
 
     // De quién es: solo si hay algo de otra persona. Todo · Tuyo · Ana…
-    if (owners.length) {
+    if (owners.length && !show) {
       const chip = function (key, text) {
         return el('button', { type: 'button', class: 'owner-chip', 'data-owner-filter': key, 'data-kind': kindId,
                               'aria-pressed': who === key ? 'true' : 'false', text: text });
@@ -2117,7 +2178,7 @@ VD.ui = (function () {
         el('span', { class: 'group__name', text: g.name }),
         el('span', { class: 'group__count', text: String(group.length) })
       ];
-      if (kindId === 'subs') {
+      if (kindId === 'subs' && !show) {
         const m = subsMonth(group);
         if (m) head.push(el('span', { class: 'group__sum', text: U.money(m) + '/mes' }));
       }
@@ -2146,6 +2207,7 @@ VD.ui = (function () {
       }
     }
     if (kindId === detailKind) markSelected();
+    VD.select.sync(kindId);
   }
 
   function setTagFilter(kindId, tag) {
@@ -3624,7 +3686,7 @@ VD.ui = (function () {
     if (v === null || v === undefined || v === '') return null;
     switch (f.type) {
       case 'select': return { text: U.optionName(f.options, v) || String(v) };
-      case 'money': return { text: f.unit ? U.formatNum(v) + ' ' + f.unit : U.money(v) };
+      case 'money': return { text: f.unit === 'años' && v === 1 ? '1 año' : f.unit ? U.formatNum(v) + ' ' + f.unit : U.money(v) };
       case 'url': return { text: U.shortUrl(v), href: U.safeUrl(v) };
       case 'textarea': return { text: v, pre: true };
       case 'date': {
@@ -3636,6 +3698,33 @@ VD.ui = (function () {
       }
       default: return { text: String(v), copy: COPYABLE.indexOf(f.key) >= 0 };
     }
+  }
+
+  /** La ficha en modo enseñar: solo su estado y los campos de VD.show.FIELDS. */
+  function renderDetailShown(kind, it, d, today) {
+    const status = [];
+    if (d.countdown !== undefined) status.push(countdownEl(d.countdown));
+    else if (d.badge) status.push(el('span', { class: 'badge badge--' + d.badge.tone, text: d.badge.text }));
+    if (status.length) els.detailBody.appendChild(el('div', { class: 'detail__status' }, status));
+    if (d.life) els.detailBody.appendChild(lifeBlock(d.life));
+    const rows = kind.fields.filter(function (f) { return VD.show.FIELDS.indexOf(f.key) >= 0; }).map(function (f) {
+      const v = detailValue(kind.id, f, it, today);
+      return v ? el('div', { class: 'detail__row' }, [
+        el('dt', { class: 'detail__label', text: f.label.split(':')[0] }),
+        el('dd', { class: 'detail__data' }, [el('span', { class: 'detail__text', text: v.text })])
+      ]) : null;
+    }).filter(Boolean);
+    if (rows.length) els.detailBody.appendChild(el('dl', { class: 'detail__list' }, rows));
+    els.detailBody.appendChild(el('p', { class: 'detail__missing', text: 'Modo enseñar: el resto de datos no se ve.' }));
+  }
+
+  function lifeBlock(l) {
+    return el('section', { class: 'detail__block' }, [
+      el('h3', { class: 'detail__block-title', text: 'Vida' }),
+      lifeEl(l),
+      el('p', { class: 'life__note' + (l.tone === 'ok' ? '' : ' tone-' + l.tone), text: lifeNote(l) + '.' +
+        (l.own || VD.show.on() ? '' : ' La duración es la habitual en su tipo: cámbiala en Editar.') })
+    ]);
   }
 
   function renderDetail(today) {
@@ -3651,6 +3740,13 @@ VD.ui = (function () {
     els.detailSub.textContent = [kind.one.charAt(0).toUpperCase() + kind.one.slice(1),
                                  catOf(kind, it).name, it.archived ? 'Archivado' : ''].filter(Boolean).join(' · ');
     body.textContent = '';
+
+    if (VD.show.on()) {
+      els.detailActions.textContent = '';
+      els.detailActions.hidden = true;
+      renderDetailShown(kind, it, d, today);
+      return;
+    }
 
     // Lo que más se hace con una ficha, en botones grandes arriba.
     els.detailActions.textContent = '';
@@ -3683,6 +3779,8 @@ VD.ui = (function () {
     if (detailKind === 'accounts' && !it.signin) d.chips.unshift({ text: 'Cómo entras: sin indicar', tone: 'unknown' });
     d.chips.forEach(function (c) { status.push(chipEl(c)); });
     if (status.length) body.appendChild(el('div', { class: 'detail__status' }, status));
+
+    if (d.life) body.appendChild(lifeBlock(d.life));
 
     // Nube: la barra de lo usado.
     const stg = C.storage(it);
@@ -3810,13 +3908,17 @@ VD.ui = (function () {
     // Lo que conviene apuntar y falta.
     // (La verificación en dos pasos ya la dice su insignia.)
     const missing = (U.KEY_FIELDS[detailKind] || []).filter(function (key) {
-      return key !== 'twofa' && U.isBlank(key, it[key]);
+      return key !== 'twofa' && U.isBlank(key, it[key]) &&
+             S.getSettings().completeSkip.indexOf(detailKind + ':' + it.id + ':' + key) < 0;
     }).map(function (key) {
       const f = kind.fields.filter(function (x) { return x.key === key; })[0];
       return f ? lowerFirst(f.label.replace(/ \(€\)$/, '')) : key;
     });
     if (missing.length) {
-      body.appendChild(el('p', { class: 'detail__missing', text: 'Sin apuntar: ' + missing.join(', ') + '. Pulsa Editar para añadirlo.' }));
+      body.appendChild(el('p', { class: 'detail__missing', text: 'Sin apuntar: ' + missing.join(', ') + '.' }));
+      if (C.missing(S.getState(), { kind: detailKind, id: it.id }).pending.length) {
+        body.appendChild(el('button', { type: 'button', class: 'btn btn--small', 'data-complete-go': detailKind + ':' + it.id, text: 'Completar de uno en uno' }));
+      }
     }
 
     const dates = ['Apuntado el ' + U.formatDate(it.createdAt)];

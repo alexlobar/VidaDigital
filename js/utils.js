@@ -15,8 +15,8 @@ VD.utils = (function () {
      Aparece en otros dos sitios: CACHE en sw.js (un service worker no
      puede leer este archivo) y data-build en index.html. Si se
      desincronizan, la app lo avisa al arrancar. ──────────────── */
-  const VERSION = '2.16.0';
-  const BUILD_DATE = '2026-12-26';
+  const VERSION = '2.17.0';
+  const BUILD_DATE = '2026-12-31';
   /* Igual que PREFIX en sw.js. Único en alexlobar.github.io: no puede ser
      el comienzo del prefijo de otra app (ver Service-worker-cache.md). */
   const CACHE_PREFIX = 'vida-digital-v';
@@ -61,7 +61,8 @@ VD.utils = (function () {
     { id: 'care',      name: 'Cuidado de dispositivos' },
     { id: 'stored',    name: 'Dispositivos parados' },
     { id: 'cleanup',   name: 'Cuentas para borrar' },
-    { id: 'tidy',      name: 'Limpieza de cuentas' }
+    { id: 'tidy',      name: 'Limpieza de cuentas' },
+    { id: 'complete',  name: 'Datos por apuntar' }
   ];
 
   /* ── Mosaico del Resumen ──────────────────────────────────
@@ -82,7 +83,9 @@ VD.utils = (function () {
     { id: 'devices',  name: 'Dispositivos' },
     { id: 'value',    name: 'Tus equipos valen' },
     { id: 'doc',      name: 'Documento que caduca' },
-    { id: 'backup',   name: 'Copia de la app' }
+    { id: 'backup',   name: 'Copia de la app' },
+    { id: 'life',     name: 'Lo próximo a cambiar' },
+    { id: 'missing',  name: 'Datos por apuntar' }
   ];
   const MOSAIC_DEFAULT = ['stat:month', 'stat:next', 'stat:copies', 'stat:health'];
   const MOSAIC_MAX = 12;
@@ -252,6 +255,13 @@ VD.utils = (function () {
   const DEVICE_TRACK_AUTO = {
     movil: 'ambos', portatil: 'ambos', tablet: 'ambos', reloj: 'ambos', audio: 'ambos',
     consola: 'uso', sobremesa: 'no', tv: 'no', red: 'no', perifericos: 'no', otro: 'no'
+  };
+
+  /* Cuántos años suele durar cada tipo de dispositivo. Es orientativo: si
+     en su ficha pones «Duración prevista», manda lo tuyo. */
+  const DEVICE_LIFE = {
+    movil: 4, portatil: 6, sobremesa: 7, tablet: 5, reloj: 4, audio: 4,
+    consola: 8, tv: 8, red: 5, perifericos: 8, otro: 5
   };
 
   const WEB_TYPES = [
@@ -608,6 +618,8 @@ VD.utils = (function () {
         { key: 'warrantyUntil', label: 'Garantía hasta', type: 'date', half: true },
         { key: 'price', label: 'Precio de compra (€)', type: 'money', half: true },
         { key: 'status', label: 'Estado', type: 'select', options: DEVICE_STATUS, half: true },
+        { key: 'lifeYears', label: 'Duración prevista (años)', type: 'money', unit: 'años', placeholder: '5',
+          hint: 'Vacío: lo habitual en su tipo (móvil 4, portátil 6, tele 8…). Con la fecha de compra, dice cuánto le queda.' },
         { key: 'location', label: 'Dónde está', type: 'text', placeholder: 'Cajón del escritorio, casa de mis padres, prestado a Ana…' },
         { key: 'accessories', label: 'Accesorios', type: 'text', placeholder: 'Cargador, funda, caja, factura…',
           hint: 'Lo que va con él: para encontrarlo o venderlo completo.' },
@@ -935,7 +947,7 @@ VD.utils = (function () {
     PERIODS: PERIODS, periodById: periodById,
     TWOFA: TWOFA, DEVICE_STATUS: DEVICE_STATUS, ACCOUNT_STATUS: ACCOUNT_STATUS, LOGIN_METHODS: LOGIN_METHODS, MIGRATION: MIGRATION,
     COPY_FREQ: COPY_FREQ, COPY_METHODS: COPY_METHODS, MIGRATION_PC: MIGRATION_PC, CHARGE_FREQ: CHARGE_FREQ,
-    DEVICE_TRACK: DEVICE_TRACK, DEVICE_TRACK_AUTO: DEVICE_TRACK_AUTO, LEGACY: LEGACY,
+    DEVICE_TRACK: DEVICE_TRACK, DEVICE_TRACK_AUTO: DEVICE_TRACK_AUTO, DEVICE_LIFE: DEVICE_LIFE, LEGACY: LEGACY,
     DOC_TYPES: DOC_TYPES, DISCOVER: DISCOVER, ACCOUNT_CATEGORIES: ACCOUNT_CATEGORIES,
     SIGNIN: SIGNIN, PROVIDERS: PROVIDERS, DATA_TYPES: DATA_TYPES, PLACES: PLACES, KEY_FIELDS: KEY_FIELDS,
     COPY_CATEGORIES: COPY_CATEGORIES, isBlank: isBlank, formatNum: formatNum,

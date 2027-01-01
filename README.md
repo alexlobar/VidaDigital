@@ -2,10 +2,11 @@
 
 Tus suscripciones, cuentas, apps, dispositivos, licencias, copias de seguridad y webs en un solo sitio, enlazados entre sí, con el gasto total, lo que vence en los próximos 30 días, qué cuentas no tienen verificación en dos pasos, qué copias tocan y cómo va el cambio de móvil. HTML, CSS y JavaScript vanilla: sin dependencias, sin build, offline, con los datos en `localStorage`.
 
-***Versión documentada: 2.16.0** (26-12-2026) · esquema de datos **1**.
+***Versión documentada: 2.17.0** (31-12-2026) · esquema de datos **1**.
 
 | Versión | Cambios |
 |---|---|
+| 2.17.0 | **Vida de cada dispositivo**: una barra con los años que tiene y los que suele durar, en la fila y en la ficha (campo nuevo *Duración prevista*). **Completar de uno en uno**: la app pregunta los datos que faltan y se contesta con un toque. **Elegir varios** en cualquier lista para cambiarles a la vez la categoría, el estado, el dueño o una etiqueta, o archivarlos, con Deshacer. **Modo enseñar** (*Ajustes → Apariencia*): se puede mirar, pero no cambiar nada ni ver importes, correos o notas |
 | 2.16.0 | **Resumen nuevo**. Arriba, el **inventario**: una fila por sección (y otra de Correos) con cuánto tienes y cómo está, en verde, ámbar o rojo. Debajo, el **mosaico**: hasta 12 datos que eliges tú, entre 14 calculados (gasto, próximo cobro, nube, copias…) y cualquier cosa tuya (un dispositivo, un correo, una suscripción). Las tarjetas de siempre quedan plegadas en **Más detalles**. Los recuadros de antes siguen en *Ajustes → Apariencia → Menú del Resumen* |
 | 2.15.0 | **Aviso de espacio** al 70 % y al 90 % del almacén que comparten todas las apps, y botón *Espacio de todas tus apps* (Ajustes → Esta instalación) con lo que ocupa cada una en `localStorage` y en IndexedDB. Sale de `js/almacen.js`, común a todas (guía `Plantillas\Indicador-almacenamiento.md`) |
 | 2.14.1 | Arreglos de la revisión: el **Resumen se salía por la derecha** en el móvil con nombres largos (pruebas gratis, ¿las usas?, espacio en la nube). Unos **datos dañados que no caben en las copias de rescate** ya no se pisan: se quedan donde están y no se guarda nada hasta descargarlos y borrarlos en Ajustes. Con contraseña, los datos de una versión más nueva tampoco se pisan. Importar **más de 1.000 por sección** avisa de lo que se queda fuera. La plantilla de Excel trae ejemplo de Documentos |
@@ -49,6 +50,9 @@ js/card.js             La tarjeta en imagen: qué datos ofrece y cómo se dibuja
 js/store.js            localStorage: carga, saneado, migraciones y escritura
 js/calc.js             Gasto, próximos cobros, caducidades, seguridad, copias y cambios de equipo
 js/sheet.js            Formato Excel: columnas, plantilla y lectura de lo pegado o importado
+js/show.js             Modo enseñar: qué se ve, qué se puede tocar y cómo se sale
+js/select.js           Elegir varios en una lista y la ventana para cambiarlos
+js/complete.js         Completar de uno en uno: la pregunta y las respuestas de un toque
 js/home.js             Inventario y mosaico del Resumen, y la ventana para elegir datos
 js/ui.js               El resto del DOM
 js/app.js              Eventos, exportación/importación y arranque
@@ -104,6 +108,14 @@ Orden de carga = orden de dependencia: `utils → logos → icons → card → s
 **¿Y si pierdo el móvil?** (*Ajustes → Fichas para imprimir*). Los pasos en orden, con casillas para ir marcando en el momento (no se guardan): localizar o borrar el móvil, bloquear la SIM y pedir el duplicado, recuperar los correos, avisar al banco, entrar con los códigos de respaldo, cerrar sesiones y denunciar con el IMEI. Debajo, las cuentas que dependen del teléfono: verificación por SMS, por app autenticadora y recuperación por el móvil, y las que no tienen apuntado cómo recuperarlas.
 
 **Legado digital** (*Ajustes → Fichas para imprimir*). Cada cuenta tiene *Si me pasa algo* (cerrarla, descargar y cerrar, conservarla, pasarla a alguien) e instrucciones. La página junta la persona de confianza y su mensaje, las cuentas con lo decidido, lo que se cobra (para darlo de baja), dominios, dónde están las fotos y las copias, los dispositivos y lo que falta por decidir. Se imprime como la ficha de emergencia.
+
+**Vida de cada dispositivo**. Con la fecha de compra, la fila y la ficha enseñan los años que tiene sobre los que debería durar: verde, ámbar desde el 80 % y rojo al pasarse. Sin *Duración prevista*, usa la habitual de su tipo (`U.DEVICE_LIFE`, orientativa).
+
+**Completar**. Se entra desde *Completar (n)* en cada lista, la ficha, la tarjeta *Datos por apuntar* o el mosaico. *Saltar* la deja para luego; *No hace falta* no la vuelve a preguntar.
+
+**Elegir varios**. El botón está encima de cada lista (o mantén pulsada una fila). *Todos* marca lo que se ve con el filtro puesto.
+
+**Modo enseñar** (*Ajustes → Apariencia*). Para dejarle la app a alguien. Se sale con la contraseña de la app o, si no tiene, manteniendo pulsado el botón: sin contraseña evita despistes, no a quien quiera salir.
 
 **Modo discreto** (*Ajustes → Apariencia*). Difumina importes, correos, notas y detalles; los nombres de los servicios se siguen viendo. El 👁 de la cabecera lo enseña todo hasta volver a pulsarlo o salir de la app.
 
@@ -239,7 +251,7 @@ Clave `vidaDigital.v1` (copia de rescate en `vidaDigital.corrupt-backup`).
 // Con contraseña, lo guardado (y las copias) es un sobre en vez de lo de arriba:
 { "app": "vida-digital", "enc": 1, "iter": 600000,
   "salt": "…base64…", "iv": "…base64…", "data": "…base64: el JSON de arriba cifrado…"
-  "devices":  [{ "…": "…", "model": "", "serial": "", "purchaseDate": null, "warrantyUntil": null,
+  "devices":  [{ "…": "…", "model": "", "serial": "", "purchaseDate": null, "warrantyUntil": null, "lifeYears": null,
                  "price": null, "status": "uso", "notes": "" }],
   "webs":     [{ "…": "…", "url": "", "provider": "", "expires": null, "price": null, "autoRenew": false, "notes": "" }]
 }
@@ -304,6 +316,9 @@ Todo lo que se carga o se importa pasa por `cleanState()` en `store.js`, que rec
 - **Tema automático** (`theme: 'auto'`): `ui.resolveTheme` mira `prefers-color-scheme` al pintar, y app.js escucha su cambio para repintar.
 - **Tocar abre la ficha, no el formulario.** Leer es lo más habitual y el formulario corta las notas y obliga a ir campo a campo; editar queda a un toque (*Editar*). La ficha sale de los mismos campos que el formulario (`U.KINDS`), así que un campo nuevo aparece solo. Desde la revisión trimestral, *Editar* sigue abriendo el formulario directamente.
 - **Copiar necesita un toque de verdad.** El portapapeles solo deja escribir dentro del gesto del usuario; si la API falla (http, navegador viejo) se prueba con `execCommand('copy')` y, si tampoco, avisa de que se mantenga pulsado el texto.
+- **El modo enseñar va por capas** (`js/show.js`): `store.js` no escribe (`guarded`), `describe()` y la ficha solo sacan una lista corta de datos, un `MutationObserver` tapa cualquier correo o importe antes de que se pinte y solo responden los botones de mirar. Un campo nuevo no sale hasta añadirlo a `FIELDS`. No cifra: los datos siguen en `localStorage`.
+- **Cambiar varios es un solo guardado** (`store.updateMany`), y Deshacer devuelve solo los campos cambiados.
+- **«No hace falta» se guarda en `settings.completeSkip`** (`tipo:id:campo`) y ese dato deja de contar en la barra de «completo». Contestar «Sin verificación» también va ahí: es una respuesta, aunque el valor no cambie.
 - **El mosaico guarda claves, no datos** (`settings.mosaic`: `stat:month`, `item:devices:abc`, `mail:yo@correo.es`; `null` = el de serie). Lo que ya no existe no se pinta, pero su clave no se quita hasta que cambias el mosaico: así *Deshacer* un borrado devuelve también la ficha. Un dato calculado nuevo se añade en `U.MOSAIC_STATS` y en `statTile` (home.js); una sección nueva necesita su línea en `INVENTORY` (calc.js).
 - **Tarjetas plegadas** (`settings.foldedCards`): la línea corta de cada una sale de `renderHome` (`cardPeek`), con los mismos datos que la tarjeta abierta. Plegar no es ocultar: lo oculto en *Ajustes → Resumen* no sale; lo plegado sale en una fila.
 - **Ajustes plegados sin repintar el HTML.** Los apartados son `<details data-fold>` fijos en `index.html`; `ui.buildFolds()` les pone la cabecera una vez desde `U.SETTINGS_FOLDS` y `renderFolds()` solo cambia textos, la clase `is-pinned` y el orden (mueve los nodos solo si el orden cambia, para no quitar el foco). Por eso lo abierto sigue abierto sin tener que apuntarlo. Un fijado sigue siendo un `<details>` abierto al que se le cancela el clic de la cabecera (la receta usa una `<section>`): así no hay que mover el contenido de sitio. La 📌 está dentro del `<summary>` y su clic hace `preventDefault()` para no plegar a la vez.

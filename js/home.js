@@ -35,7 +35,7 @@ VD.home = (function () {
 
   function visible(id) {
     const card = document.getElementById(id);
-    return !!card && !card.hidden;
+    return !!card && !card.hidden && !VD.show.on();   // al enseñar, «Más detalles» no está
   }
 
   /** A su tarjeta de «Más detalles» si se ve; si no, a la sección. */
@@ -61,12 +61,16 @@ VD.home = (function () {
   function renderInventory(box, state, day) {
     const layout = S.getSettings().homeSections;
     const rows = C.inventory(state, day);
-    const mails = C.inventoryEmails(state);
+    const show = VD.show.on();
+    const mails = show ? null : C.inventoryEmails(state);
     if (mails) box.appendChild(inventoryRow(mails, 'Correos', 'mail', goTo('emailsCard', 'accounts')));
     layout.order.forEach(function (id) {
       const kind = U.kindById(id);
       if (!kind || layout.hidden.indexOf(id) >= 0) return;
-      box.appendChild(inventoryRow(rows[id], kind.name, id, { 'data-view': id }));
+      // Modo enseñar: ni importes ni cuántas cuentas están sin proteger.
+      const row = show && rows[id].count && (rows[id].money || id === 'accounts')
+        ? { count: rows[id].count, text: many(rows[id].count, 'apuntada', 'apuntadas') } : rows[id];
+      box.appendChild(inventoryRow(row, kind.name, id, { 'data-view': id }));
     });
   }
 
@@ -160,6 +164,16 @@ VD.home = (function () {
         return { value: last ? rel(last).charAt(0).toUpperCase() + rel(last).slice(1) : 'Ninguna', note: 'Los datos de esta app',
                  tone: n === null ? 'danger' : n > 30 ? 'warn' : 'ok', go: { 'data-view': 'settings' } };
       }
+      case 'life': {
+        const x = C.lives(state, today)[0];
+        if (!x) return { value: 'Sin apuntar', note: 'Pon cuándo los compraste', go: { 'data-view': 'devices' } };
+        return { value: x.item.name, note: ui.lifeNote(x.life), tone: x.life.tone, go: open('devices', x.item) };
+      }
+      case 'missing': {
+        const m = C.missing(state);
+        return { value: String(m.pending.length), note: m.pending.length ? 'Toca para completarlos' : 'Todo apuntado',
+                 tone: m.pending.length ? '' : 'ok', big: true, go: { 'data-complete-go': 'all' } };
+      }
     }
     return null;
   }
@@ -170,6 +184,10 @@ VD.home = (function () {
     const badge = d.badge || { text: '', tone: '' };
     const t = { label: it.name, value: badge.text, tone: badge.tone === 'muted' ? '' : badge.tone, note: '',
                 logo: it, go: { 'data-detail-kind': kindId, 'data-detail-id': it.id } };
+    if (VD.show.on()) {
+      if (!t.value) t.value = U.kindById(kindId).one;
+      return t;
+    }
 
     if (kindId === 'subs') {
       const next = it.active ? C.nextCharge(it, today) : null;
@@ -254,11 +272,14 @@ VD.home = (function () {
     els.mosaic.hidden = !S.getSettings().mosaicOn || empty;
     els.mosaic.textContent = '';
     if (!els.mosaic.hidden) {
-      keys().forEach(function (key) {
+      const show = VD.show.on();
+      keys().filter(function (key) {
+        return !show || key.indexOf('item:') === 0 || VD.show.STATS.indexOf(key.replace('stat:', '')) >= 0;
+      }).forEach(function (key) {
         const t = tileOf(key, state);
         if (t) els.mosaic.appendChild(tileEl(t));
       });
-      els.mosaic.appendChild(el('button', { type: 'button', class: 'mos__tile mos__tile--add', 'data-mosaic': 'open' }, [
+      if (!show) els.mosaic.appendChild(el('button', { type: 'button', class: 'mos__tile mos__tile--add', 'data-mosaic': 'open' }, [
         ui.icon('plus'), el('span', { text: 'Elegir datos' })
       ]));
     }

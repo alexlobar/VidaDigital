@@ -33,6 +33,7 @@ VD.app = (function () {
     Object.keys(dirty).forEach(function (k) { delete dirty[k]; });
 
     if (d.all || d.settings) {
+      VD.show.apply();
       const st = S.getSettings();
       UI.applyTheme(st.theme, st.accent, st.density, st.discreet, st.contrast);
       UI.renderSettings(today);
@@ -109,6 +110,7 @@ VD.app = (function () {
     else if (view === 'trip') UI.renderTrip(today);
     else if (view === 'datamap') UI.renderDataMap(today);
     else if (view === 'tidy') UI.renderTidy(today);
+    else if (view === 'complete') VD.complete.render(today);
   }
 
   /* ── Bajas en curso ───────────────────────────────────────── */
@@ -134,6 +136,92 @@ VD.app = (function () {
       icon: '✍️', duration: 8000,
       action: { label: 'Último cobro', onClick: function () { UI.openForm('subs', S.getItem('subs', id)); } }
     });
+  }
+
+  /* ── Completar de uno en uno ──────────────────────────────── */
+
+  /** 'all', una sección ('devices') o un elemento ('devices:abc'). */
+  function startComplete(where) {
+    const p = where === 'all' ? [] : where.split(':');
+    VD.complete.setScope(p[0], p[1]);
+    UI.closeDetail();
+    if (view === 'complete') VD.complete.render(today);
+    else go('complete', true);
+  }
+
+  function setSkip(key, add) {
+    const list = S.getSettings().completeSkip.filter(function (k) { return k !== key; });
+    if (add) list.push(key);
+    S.setSetting('completeSkip', list);
+  }
+
+  function completeAction(action, value) {
+    const q = VD.complete.current();
+    if (action === 'pick') completeSave(value);
+    else if (action === 'never' && q) {
+      setSkip(q.key, true);
+      UI.toast('No te lo vuelvo a preguntar.', { action: { label: 'Deshacer', onClick: function () { setSkip(q.key, false); } } });
+    } else {
+      if (action === 'skip') VD.complete.skip();
+      else if (action === 'restart') VD.complete.restart();
+      else if (action === 'all') VD.complete.setScope('', '');
+      VD.complete.render(today);
+    }
+  }
+
+  function completeSave(raw) {
+    const q = VD.complete.current();
+    const item = q && S.getItem(q.kind, q.item.id);
+    if (!item) return;
+    const f = q.field;
+    let value = String(raw).trim();
+    if (!value) { VD.complete.error('Escribe la respuesta, o pulsa «Saltar».'); return; }
+    if (f.type === 'money') {
+      value = U.parseMoney(value);
+      if (value === null || isNaN(value)) { VD.complete.error('No es un importe válido. Ejemplo: 9,99'); return; }
+    }
+    if (f.type === 'url' && !U.safeUrl(value)) { VD.complete.error('No parece una dirección web. Ejemplo: netflix.com'); return; }
+    if (f.type === 'date' && !U.isValidKey(value)) { VD.complete.error('Elige una fecha.'); return; }
+
+    // «Sin verificación» es una respuesta, aunque el dato siga siendo el de
+    // partida: se apunta como contestada para no preguntarla otra vez.
+    if (U.isBlank(f.key, value)) { setSkip(q.key, true); return; }
+    const before = {};
+    before[f.key] = item[f.key];
+    const patch = { id: item.id };
+    patch[f.key] = value;
+    if (!S.saveItem(q.kind, patch)) { VD.complete.error('No se ha podido guardar.'); return; }
+    UI.toast('«' + item.name + '»: apuntado.', { type: 'success', icon: '✓',
+      action: { label: 'Deshacer', onClick: function () { S.saveItem(q.kind, Object.assign({ id: item.id }, before)); } } });
+  }
+
+  /* ── Cambiar varias a la vez ──────────────────────────────── */
+
+  function changeMany(patchOf, done) {
+    const kindId = VD.select.active();
+    const changed = S.updateMany(kindId, VD.select.chosen(), patchOf);
+    if (!changed.length) { UI.toast('Ya estaban así: no ha cambiado nada.', { icon: '✓' }); return; }
+    UI.toast(changed.length + (changed.length === 1 ? ' ' + done[0] : ' ' + done[1]) + '.', {
+      type: 'success', icon: '✓',
+      action: { label: 'Deshacer', onClick: function () {
+        S.updateMany(kindId, changed.map(function (c) { return c.id; }), function (it) {
+          return changed.filter(function (c) { return c.id === it.id; })[0].patch;
+        });
+      } }
+    });
+  }
+
+  function selectAction(action, kindId) {
+    if (action === 'start') { UI.closeDetail(); VD.select.start(kindId); }
+    else if (action === 'stop') VD.select.stop();
+    else if (action === 'all') VD.select.toggleAll();
+    else if (action === 'form') VD.select.openForm();
+    else if (action === 'close') VD.select.closeForm();
+    else if (action === 'archive') {
+      const archive = VD.select.archives();
+      changeMany(function () { return { archived: archive }; }, archive ? ['archivado', 'archivados'] : ['recuperado', 'recuperados']);
+      VD.select.stop();
+    }
   }
 
   /* ── Limpieza de cuentas ──────────────────────────────────── */
@@ -179,6 +267,7 @@ VD.app = (function () {
       UI.openForm(kindId, item, { copy: true });
       UI.toast('Es una copia: cambia lo que haga falta y pulsa Guardar.', { icon: '⧉' });
     } else if (act === 'archive') toggleArchived(kindId, id);
+    else if (act === 'select') { UI.closeDetail(); VD.select.start(kindId, id); }
     else if (act === 'copy') copyText(item.user || item.account || '');
     else if (act === 'card') UI.openCard(kindId, item, today);
   }
@@ -477,6 +566,7 @@ VD.app = (function () {
 
   /** Deslizar una fila: derecha, su acción rápida; izquierda, archivar. */
   function onSwipe(e) {
+    if (VD.show.on() || VD.select.active()) return;
     const d = e.detail || {};
     const item = d.kind && d.id ? S.getItem(d.kind, d.id) : null;
     if (!item) return;
@@ -1125,6 +1215,10 @@ VD.app = (function () {
       // Fuera del menú del +, lo cierra.
       if (!e.target.closest('#fabMenu, #fab')) UI.toggleFabMenu(false);
 
+      // Eligiendo varios: tocar una fila la marca en vez de abrirla.
+      const picked = VD.select.active() && e.target.closest('.list .item[data-id]');
+      if (picked) { VD.select.toggle(picked.dataset.id); return; }
+
       const t = e.target.closest('[data-back], [data-view], [data-add], [data-migrate], [data-copy-done], ' +
                                  '[data-open-id], [data-tag-filter], [data-toggle-archived], [data-import-excel], ' +
                                  '[data-device-used], [data-device-charged], [data-trial-cal], [data-email], [data-review-kind], [data-pin], ' +
@@ -1135,10 +1229,13 @@ VD.app = (function () {
                                  '[data-accent], [data-layout-move], [data-rescue-download], [data-rescue-delete], ' +
                                  '[data-cancel-confirm], [data-cancel-done], [data-cancel-asked], [data-signin-group], ' +
                                  '[data-owner-filter], [data-trip-reset], [data-tidy], [data-tidy-restart], ' +
-                                 '[data-row-act], [data-row-close], [data-mosaic], ' +
+                                 '[data-row-act], [data-row-close], [data-mosaic], [data-complete], [data-complete-go], [data-select], ' +
                                  '.item[data-id], .event[data-id], .cloud-row[data-id], .signin__own[data-id], .trip__open[data-id]');
       if (!t) return;
-      if (t.dataset.mosaic) mosaicAction(t.dataset.mosaic, t.dataset.key);
+      if (t.dataset.complete) completeAction(t.dataset.complete, t.dataset.value);
+      else if (t.dataset.completeGo) startComplete(t.dataset.completeGo);
+      else if (t.dataset.select) selectAction(t.dataset.select, t.dataset.kind);
+      else if (t.dataset.mosaic) mosaicAction(t.dataset.mosaic, t.dataset.key);
       else if (t.dataset.rowAct) rowAction(t.dataset.rowAct, t.dataset.rowKind, t.dataset.rowId);
       else if (t.hasAttribute('data-row-close')) UI.closeRowMenu();   // «Abrir web»: el enlace sigue solo
       else if (t.dataset.cancelConfirm) cancelPatch(t.dataset.cancelConfirm, { cancelConfirmed: true }, 'tiene la baja confirmada.', '✓');
@@ -1237,6 +1334,33 @@ VD.app = (function () {
     els.globalSearch.addEventListener('input', function () { UI.renderGlobal(today); });
     els.globalSearch.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { els.globalSearch.value = ''; UI.renderGlobal(today); }
+    });
+
+    // Completar (el formulario se crea en cada pregunta) y cambiar varias.
+    document.addEventListener('submit', function (e) {
+      if (e.target.id === 'completeForm') { e.preventDefault(); completeSave(e.target.elements.value.value); }
+      else if (e.target.id === 'bulkForm') {
+        e.preventDefault();
+        const patchOf = VD.select.read();
+        if (!patchOf) return;
+        VD.select.closeForm();
+        changeMany(patchOf, ['cambiado', 'cambiados']);
+      }
+    });
+    document.getElementById('completeScope').addEventListener('change', function (e) {
+      const p = e.target.value.split(':');
+      VD.complete.setScope(p[0], p[1]);
+      VD.complete.render(today);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && VD.select.active() && !document.querySelector('dialog[open]')) VD.select.stop();
+    });
+    els.btnShowMode.addEventListener('click', function () {
+      if (!window.confirm('Modo enseñar: solo se podrá mirar, sin importes, correos ni notas.\n\n' + (S.isEncrypted()
+        ? 'Para salir hará falta tu contraseña.'
+        : 'No tienes contraseña puesta: para salir basta con mantener pulsado el botón de arriba, así que quien tenga el móvil también podría. ¿Empezar?'))) return;
+      S.setShowMode(true);
+      go('home', false);
     });
 
     els.itemForm.addEventListener('submit', onFormSubmit);
@@ -1492,7 +1616,8 @@ VD.app = (function () {
     const els = UI.els;
     const lockTyping = !els.lockScreen.hidden && !!els.lockInput.value;
     return els.itemModal.open || els.pwModal.open || els.importModal.open || els.reviewModal.open ||
-           els.detailModal.open || els.cardModal.open || document.getElementById('mosaicModal').open || lockTyping;
+           els.detailModal.open || els.cardModal.open || document.getElementById('mosaicModal').open ||
+           document.getElementById('bulkModal').open || document.getElementById('showModal').open || lockTyping;
   }
 
   function safeReload() {
@@ -1693,7 +1818,7 @@ VD.app = (function () {
     } else if (err && err.type === 'unavailable') {
       UI.toast('El navegador bloquea el almacenamiento: los cambios no se guardarán.',
                { type: 'error', icon: '⚠️' });
-    } else {
+    } else if (!VD.show.on()) {
       checkBackupReminder();
     }
 

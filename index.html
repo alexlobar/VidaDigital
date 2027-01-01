@@ -2,7 +2,7 @@
 <!-- data-build tiene que coincidir con VERSION en js/utils.js y con CACHE en
      sw.js. Si el navegador sirve un index.html de una versión y unos .js de
      otra, la app lo detecta y avisa en vez de quedarse sin responder. -->
-<html lang="es" data-theme="dark" data-build="2.16.0">
+<html lang="es" data-theme="dark" data-build="2.17.0">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -49,6 +49,12 @@
       </button>
       </span>
     </header>
+
+    <!-- Modo enseñar: siempre a la vista mientras está encendido. js/show.js. -->
+    <div class="show-bar" id="showBar" hidden>
+      <span class="show-bar__text"><span data-icon="eye"></span> Modo enseñar</span>
+      <button type="button" class="show-bar__exit" id="btnShowExit"><span id="showExitText">Salir</span></button>
+    </div>
 
     <!-- No hay barra de navegación desde la 2.0.0: el Resumen es el menú
          (sus recuadros llevan a cada sección), cada sección tiene ‹ para
@@ -240,6 +246,15 @@
             <h2 class="card__title">Copias de seguridad</h2>
             <p class="security__line" id="copiesLine">—</p>
             <ul class="events" id="copiesHomeList"></ul>
+          </article>
+
+          <!-- Solo si falta algún dato clave por apuntar. -->
+          <article class="card" id="completeCard" hidden>
+            <h2 class="card__title">Datos por apuntar</h2>
+            <p class="security__line" id="completeLine">—</p>
+            <div class="btn-row">
+              <button type="button" class="btn btn--primary" data-complete-go="all">Completar</button>
+            </div>
           </article>
 
           <!-- Solo si algún dispositivo toca cargarlo o lleva meses sin usarse. -->
@@ -514,6 +529,11 @@
           </label>
           <p class="settings__note">Con el modo discreto, los importes, correos y notas salen difuminados
             (para enseñar la pantalla sin que se vea todo). El botón del ojo, arriba, los enseña hasta que sales de la app.</p>
+          <div class="btn-row">
+            <button type="button" class="btn" id="btnShowMode"><span data-icon="eye"></span> Empezar el modo enseñar</button>
+          </div>
+          <p class="settings__note">Para dejarle la app a alguien: puede mirar, pero no cambiar nada ni ver importes, correos o notas.
+            Sigue puesto aunque cierre la app. Con contraseña, hace falta para salir; sin ella, basta con mantener pulsado un botón.</p>
           <label class="row">
             <span>Alto contraste</span>
             <select id="setContrast">
@@ -800,6 +820,20 @@
         <div id="tidyBody"></div>
       </section>
 
+      <!-- ══ COMPLETAR ══
+           Lo que falta por apuntar, pregunta a pregunta. js/complete.js. -->
+      <section class="view" id="view-complete" hidden aria-labelledby="completeTitle">
+        <div class="view__head">
+          <button type="button" class="icon-btn back" data-back aria-label="Volver" title="Volver">‹</button>
+          <div class="view__heading">
+            <h1 class="view__title" id="completeTitle">Completar</h1>
+            <p class="view__sub">Lo que falta por apuntar, de uno en uno.</p>
+          </div>
+        </div>
+        <label class="complete__scope"><span>Preguntar de</span> <select id="completeScope"></select></label>
+        <div id="completeBody"></div>
+      </section>
+
     </main>
 
     <!-- ══ BARRA INFERIOR ══ (opcional, Ajustes → Apariencia; solo en el móvil)
@@ -1026,6 +1060,53 @@
        elegir dónde. En Ajustes no sale. -->
   <div class="fab-menu" id="fabMenu" hidden></div>
 
+  <!-- ══ ELEGIR VARIOS ══  La barra de abajo y la ventana. js/select.js. -->
+  <div class="bulk-bar" id="bulkBar" role="toolbar" aria-label="Cambiar varios" hidden>
+    <div class="bulk-bar__top">
+      <button type="button" class="icon-btn" data-select="stop" aria-label="Dejar de elegir" title="Dejar de elegir">✕</button>
+      <span class="bulk-bar__count" id="bulkCount" role="status"></span>
+      <button type="button" class="btn btn--small btn--ghost" id="btnBulkAll" data-select="all">Todos</button>
+    </div>
+    <div class="bulk-bar__acts">
+      <button type="button" class="btn btn--primary" id="btnBulkEdit" data-select="form">Cambiar</button>
+      <button type="button" class="btn" id="btnBulkArchive" data-select="archive">Archivar</button>
+    </div>
+  </div>
+  <dialog class="modal modal--small" id="bulkModal" aria-labelledby="bulkTitle">
+    <form class="modal__form" id="bulkForm" novalidate>
+      <header class="modal__head">
+        <h2 class="modal__title" id="bulkTitle">Cambiar varios</h2>
+        <button type="button" class="icon-btn" data-select="close" aria-label="Cerrar">✕</button>
+      </header>
+      <div class="modal__body modal__body--single" id="bulkFields"></div>
+      <p class="complete__error bulk__error" id="bulkError" role="alert" hidden></p>
+      <footer class="modal__foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-select="close">Cancelar</button>
+        <button type="submit" class="btn btn--primary">Cambiar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Salir del modo enseñar, si la app tiene contraseña. js/show.js. -->
+  <dialog class="modal modal--small" id="showModal" aria-labelledby="showTitle">
+    <form class="modal__form" id="showForm" novalidate>
+      <header class="modal__head"><h2 class="modal__title" id="showTitle">Salir del modo enseñar</h2></header>
+      <div class="modal__body modal__body--single">
+        <div class="field">
+          <label class="field__label" for="showPassword">Contraseña de la app</label>
+          <input type="password" id="showPassword" autocomplete="current-password">
+        </div>
+        <p class="complete__error" id="showError" role="alert" hidden></p>
+      </div>
+      <footer class="modal__foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="btnShowCancel">Cancelar</button>
+        <button type="submit" class="btn btn--primary" id="btnShowOk">Salir</button>
+      </footer>
+    </form>
+  </dialog>
+
   <!-- Menú de la pulsación larga en una fila (o clic derecho). ui.openRowMenu. -->
   <div class="row-menu" id="rowMenu" role="menu" hidden></div>
   <!-- Sugerencias del campo «De quién es». -->
@@ -1034,7 +1115,7 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <!-- Orden de carga = orden de dependencia: utils → logos → icons → card → store → calc → sheet → ui → app -->
+  <!-- Orden de carga = orden de dependencia: utils → logos → icons → card → store → calc → sheet → show → select → complete → home → ui → app -->
   <script src="js/almacen.js" data-app="Vida digital"></script>
   <script src="js/utils.js"></script>
   <script src="js/logos.js"></script>
@@ -1043,6 +1124,9 @@
   <script src="js/store.js"></script>
   <script src="js/calc.js"></script>
   <script src="js/sheet.js"></script>
+  <script src="js/show.js"></script>
+  <script src="js/select.js"></script>
+  <script src="js/complete.js"></script>
   <script src="js/home.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/app.js"></script>
